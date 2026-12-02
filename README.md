@@ -49,6 +49,77 @@ print(np.rad2deg(grid.angles))
 角度の単位はラジアンです。`from_array()` で指定角度の格子も作成できます。
 詳しい利用例は `python -m utils.beam_grid` で実行できます。
 
+### 2D格子の方向ベクトルと虚ビーム
+
+```python
+from utils import beam_directions
+
+az = BeamGrid.from_range(0, np.pi, 9, GridScale.COS)
+el = BeamGrid.from_array(np.deg2rad([-15, 0, 15]))
+directions = beam_directions(az, el, npad_az=2)
+assert directions.shape == (3, 13, 3)  # (el, az + 両端の虚ビーム, xyz)
+physical = directions[:, 2:2 + az.nbeam, :]
+```
+
+各点の単位方向ベクトルは `(cos(el)*cos(az), cos(el)*sin(az), sin(el))`。
+`npad_az` は az の**片側あたり**の追加数で、既定値は0です。元の ANGLE／SIN／COS
+スケールの刻み幅で外挿し、el は延長しません。`from_array()` で作った az は
+`npad_az=0` の場合のみ使用できます。虚ビームの信号値や重みは生成しません。
+
+この関数に渡す実ビームの az 範囲は、COS なら `[kπ, (k+1)π]`、
+SIN なら `[-π/2+kπ, π/2+kπ]`（k は整数）の一つに収めます。
+両端は含められますが、内部で折り返す範囲はパディング数によらずエラーです。
+虚ビームはその境界を越えて外挿できます。`BeamGrid` 自体は引き続き全周も表現できます。
+船首を +x、右舷を +y、下向きを +z とすれば、COS の `0→π` は右舷、
+`π→2π` は左舷を表し、方向ベクトルの y 成分で区別できます。
+
+### シミュレーション範囲だけを生成する
+
+`get_slice(start, stop)` で指定範囲内の既存の az 格子点を選択します。
+両端を含む選択で、角度の単位はラジアンです。範囲の端に新しい格子点を
+追加したり、元の格子の刻み幅を変更したりはしません。
+
+虚ビームが不要なら、選択した角度から格子を作れます。
+この方法は `from_array()` で作った元格子にも使えます。
+
+```python
+import numpy as np
+from utils import beam_directions
+from utils.beam_grid import BeamGrid, GridScale
+
+az_grid = BeamGrid.from_range(0, np.pi, 9, GridScale.COS)
+el_grid = BeamGrid.from_array(np.deg2rad([-15, 0, 15]))
+selected = az_grid.get_slice(*np.deg2rad([30, 120]))
+if selected.start == selected.stop:
+    raise ValueError("指定範囲にビームがありません")
+
+az_sim = BeamGrid.from_array(az_grid.angles[selected])
+directions = beam_directions(az_sim, el_grid)
+```
+
+`from_array()` はスケールを ANGLE、刻み幅を未定義にするため、
+この `az_sim` には虚ビームを追加できません。虚ビームも必要なら、
+上の `az_grid` と `selected` から元のスケール・刻み幅を保持した部分格子を作ります。
+
+```python
+if az_grid.step is None:
+    raise ValueError("虚ビームの追加には刻み幅が定義された格子が必要です")
+
+az_sim = BeamGrid(
+    start=float(az_grid.angle_at(selected.start)),
+    step=az_grid.step,
+    nbeam=selected.stop - selected.start,
+    scale=az_grid.scale,
+)
+npad_az = 2
+directions = beam_directions(az_sim, el_grid, npad_az=npad_az)
+physical = directions[:, npad_az:npad_az + az_sim.nbeam, :]
+```
+
+生成されるのは選択範囲内の実ビームと、その両端の虚ビームです。
+虚ビームは選択範囲の外にも配置されます。COS／SIN の部分格子にも、
+前述の単調な半周期内に収める条件が適用されます。
+
 ## 開発・テスト
 
 ```bash
