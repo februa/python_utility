@@ -28,3 +28,7 @@ __all__ += ["OverlapSaveFilter"]
 from .array_geometry import ArrayGeometry
 
 __all__ += ["ArrayGeometry"]
+
+from .signal_generator import SignalGenerator
+
+__all__ += ["SignalGenerator"]
