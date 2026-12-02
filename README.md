@@ -12,9 +12,13 @@ utils/
 ├── src/
 │   └── utils/
 │       ├── __init__.py
-│       └── beam_grid.py
+│       ├── beam_grid.py
+│       ├── buffer.py
+│       └── history.py
 └── tests/
-    └── test_beam_grid.py
+    ├── test_beam_grid.py
+    ├── test_buffer.py
+    └── test_history.py
 ```
 
 配布名は `signal-processing-utils`、Python の import 名は `utils` です。
@@ -167,3 +171,42 @@ tail = buffer.flush()  # [array([4, 5, 0, 0])]
 元の `FrameBuffer` からはクラス名と import を変更して移行できます。
 相違点は、dtype の暗黙変換を拒否すること、設定値が読み取り専用であること、
 整数引数と object dtype の検証、および `hop_size > frame_size` の分割入力の修正です。
+
+## HistoryBuffer：周期間の入力履歴
+
+時間領域のブロック畳み込みなどで、過去の末尾を今回の入力の先頭に付けます。
+長さ M の FIR フィルタには M−1 サンプルの履歴が必要です。
+
+```python
+import numpy as np
+from utils import HistoryBuffer
+
+h = np.array([0.25, 0.5, 0.25])
+history = HistoryBuffer(history_size=len(h) - 1)
+
+x1 = np.array([1., 2., 3.])
+x2 = np.array([4., 5.])
+extended1 = history.process(x1)  # [0., 0., 1., 2., 3.]
+extended2 = history.process(x2)  # [2., 3., 4., 5.]
+y1 = np.convolve(extended1, h, mode="valid")
+y2 = np.convolve(extended2, h, mode="valid")
+# 各出力長は今回の入力長と同じ。連結すると、全入力の因果的 FIR 出力と一致。
+np.testing.assert_allclose(
+    np.concatenate([y1, y2]),
+    np.convolve(np.concatenate([x1, x2]), h)[:5],
+)
+```
+
+- `history_size`: 保持する要素数。0 なら入力のコピーを返します。
+- `axis`: 時間軸（既定値 −1）。例えば `(samples, channels)` なら `axis=0`。
+- `process(x)`: 履歴と今回の入力を連結した配列を返し、末尾を次回用に保持します。
+  初回の履歴はゼロで、短い入力でも複数周期をまたいで保持します。
+- `reset()`: 履歴を破棄し、独立した系列を始めます。
+
+入力長は周期ごとに変更できます。dtype と時間軸以外の shape は最初の空でない
+入力で固定され、変更には `reset()` が必要です。空入力は履歴のみを返し、状態を
+変更しません（上の `np.convolve` の例は空でないブロックを対象とします）。
+入力・出力・内部履歴はコピーで分離され、複素数にも対応します。
+畳み込みそのものは呼び出し側で行います。系列終了後の FIR の残響も必要なら、
+同じ dtype とチャンネル shape で M−1 サンプルのゼロを追加入力して畳み込みます。
+`Buffer` が固定長フレームを切り出すのに対し、こちらは入力周期ごとに一つの配列を返します。
