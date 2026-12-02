@@ -5,3 +5,11 @@ from .beam_directions import beam_directions
 from .history import HistoryBuffer
 
 __all__ = ["Buffer", "HistoryBuffer", "beam_directions"]
+
+from .input_signals import (
+    BandPassSpec, BroadBandSignal, InputSignals, IsotropicNoise,
+    NarrowBandSignal, Noise, Signal,
+)
+
+__all__ += ["BandPassSpec", "BroadBandSignal", "InputSignals", "IsotropicNoise",
+            "NarrowBandSignal", "Noise", "Signal"]

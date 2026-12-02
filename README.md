@@ -210,3 +210,66 @@ np.testing.assert_allclose(
 畳み込みそのものは呼び出し側で行います。系列終了後の FIR の残響も必要なら、
 同じ dtype とチャンネル shape で M−1 サンプルのゼロを追加入力して畳み込みます。
 `Buffer` が固定長フレームを切り出すのに対し、こちらは入力周期ごとに一つの配列を返します。
+
+## 入力信号・雑音の設定管理
+
+`InputSignals` は信号と雑音を別々に複数登録し、設定の時間評価・RMS 電圧への
+変換・片側パワースペクトル密度（PSD）の計算を行います。波形生成、フィルタの
+設計・適用、アレイへの伝搬処理は含みません。
+
+```python
+from utils import (InputSignals, NarrowBandSignal, BroadBandSignal,
+                   IsotropicNoise, BandPassSpec)
+
+inputs = InputSignals(
+    signals=[
+        NarrowBandSignal(SL=100, f=lambda t: 1000 + 10*t, az=0, el=0),
+        BroadBandSignal(SL=90, TL=10, f_low=500, f_high=2000,
+                        az=lambda t: 0.01*t, el=0,
+                        spectrum=lambda f: (f / 1000)**2),
+    ],
+    noises=[
+        IsotropicNoise(NL=lambda t: 60 + t,
+                       bandpass=BandPassSpec(f_low=500, f_high=2000),
+                       dimension=3),
+        IsotropicNoise(NL=50, bandpass=BandPassSpec(f_low=100, f_high=800),
+                       dimension=2, spectrum=lambda f: 1/f),
+    ],
+    # 一例。使用するレベルの基準・センサ感度に合わせて指定する。
+    db_to_v=lambda db: 1e-6 * 10**(db / 20),
+)
+snapshot = inputs.at(2.0)
+voltage = inputs.voltage("0", t=2.0)
+psd = inputs.psd("1", edges=[0, 500, 1000, 1500, 2000, 2500], t=2.0)
+noise_psd = inputs.noise_psd("0", edges=[0, 500, 1000, 2000], t=2.0)
+```
+
+- `SL` は音源レベル、`TL` は伝搬損失（既定値 0 dB）。信号の変換入力は `SL - TL`。
+  広帯域の `SL` は帯域全体、`TL` は帯域内で一様です。`rl` 属性はありません。
+- `NL` はバンドパス適用後の帯域全体のレベル。雑音の変換入力は `NL`。
+- レベル、周波数、帯域端、方位・仰角には、有限のスカラーまたは `value(t)` を指定できます。
+  時刻は秒、周波数は Hz、角度は rad。`f(t)` は瞬時周波数です。
+- `at(t)` は固定値に評価した新しい設定を返します。関数は指定時刻で評価されるため、
+  同じ引数には同じ値を返す関数を使ってください。帯域の大小関係は評価時にも検証します。
+- `db_to_v` は dB を非負の有限な RMS 電圧に変換する関数です。
+  各信号・雑音に設定すると共通設定より優先されます。既定の変換式は設けず、
+  未設定でも設定管理は可能ですが、電圧・PSD の計算時にはエラーになります。
+- `spectrum(f)` は非負の相対**パワー**形状を返すスカラー関数です。
+  広帯域信号と雑音に指定でき、省略時は帯域内で一様です。雑音ではフィルタ適用後の
+  形状を表します。帯域全体の積分で正規化するため、形状の倍率は総パワーを変えません。
+- PSD は非負で単調増加するビン境界 `edges` を指定し、各ビンの平均密度 [V²/Hz] を返します。
+  帯域全体を含めると `sum(psd * diff(edges))` が RMS 電圧の二乗になります。
+  一部分のみを要求した場合は、その部分のパワーだけを返します。
+- 狭帯域は線スペクトルのパワーを瞬時周波数が属するビンに割り当てます。
+  内部境界上では右側のビン、最後の境界上では最後のビンに含めます。
+  これは指定時刻のモデル上の PSD で、有限長波形の FFT や周波数変化による広がりではありません。
+- 任意形状の積分は区間ごとの Gauss–Legendre 求積（既定64点）による近似です。
+  非常に鋭いピークや不連続点には、ビン境界や `quadrature` を調整し収束を確認してください。
+  負値・非有限値の検証も求積点で行います。白色の場合は帯域の重なりを厳密に計算します。
+- `IsotropicNoise.dimension` は 2（水平面全方位）または 3（球面全体、既定値）。
+  PSD は単一点の値であり、素子間相関やクロススペクトルは計算しません。
+- リスト登録時の名前は信号・雑音それぞれで `"0"`, `"1"`, ...。
+  信号には `add/get/update/remove`、雑音には `add_noise/get_noise/update_noise/remove_noise`
+  を使い任意の名前で管理できます。重複名はエラーです。
+  `signals` / `noises` はリストのコピー、各設定は変更不可の dataclass です。
+  更新は新しい設定を渡して行います。
