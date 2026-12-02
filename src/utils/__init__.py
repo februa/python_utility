@@ -13,3 +13,10 @@ from .input_signals import (
 
 __all__ += ["BandPassSpec", "BroadBandSignal", "InputSignals", "IsotropicNoise",
             "NarrowBandSignal", "Noise", "Signal"]
+
+from .signal_factories import (
+    broadband, db_to_voltage, isotropic_noise, linear, narrowband, sinusoidal,
+)
+
+__all__ += ["broadband", "db_to_voltage", "isotropic_noise", "linear",
+            "narrowband", "sinusoidal"]

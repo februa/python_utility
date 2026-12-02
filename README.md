@@ -273,3 +273,41 @@ noise_psd = inputs.noise_psd("0", edges=[0, 500, 1000, 2000], t=2.0)
   を使い任意の名前で管理できます。重複名はエラーです。
   `signals` / `noises` はリストのコピー、各設定は変更不可の dataclass です。
   更新は新しい設定を渡して行います。
+
+### ファクトリ関数で短く定義する
+
+既存のクラスと同じ設定オブジェクトを返す関数を用意しています。
+`narrowband` / `broadband` は `az=0`, `el=0`, `TL=0` が既定値です。
+`isotropic_noise` は帯域指定から `BandPassSpec` も作成します。
+単位は既存クラスと同じ（Hz、rad、秒、dB）です。
+
+```python
+from utils import (InputSignals, narrowband, broadband, isotropic_noise,
+                   linear, sinusoidal, db_to_voltage)
+
+inputs = InputSignals(
+    signals=[
+        narrowband(1000, SL=100),
+        narrowband(linear(1000, 10), SL=90, az=linear(0, 0.01)),
+        broadband(500, 2000, SL=80, spectrum=lambda f: 1/f),
+    ],
+    noises=[
+        isotropic_noise(500, 2000, NL=60),
+        isotropic_noise(100, 800, NL=sinusoidal(50, 3, period=10), dimension=2),
+    ],
+    db_to_v=db_to_voltage(reference_v=1e-6),
+)
+```
+
+- `linear(initial, rate, t0=0)` は `initial + rate*(t-t0)`。
+  瞬時周波数、移動方位、レベルなどに共通して使用できます。
+  `rate` は設定値の単位/秒で、時間範囲の制限はありません。
+- `sinusoidal(mean, amplitude, period, phase=0, t0=0)` は設定値の周期変化。
+  周期は秒、位相は rad。SL/NL に指定した場合は dB 上で変動します。
+- `db_to_voltage(reference_v, reference_db=0)` は
+  `reference_v * 10**((level_db-reference_db)/20)` を返す変換関数を作ります。
+  `reference_v` は `reference_db` に対応する正の RMS 電圧です。
+  個別の信号・雑音の `db_to_v` にも使用できます。
+
+ファクトリは設定だけを作成します。時間変化によって周波数が負になるなどの
+不正な設定は、従来どおり指定時刻での評価時に検出されます。
