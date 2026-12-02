@@ -20,3 +20,7 @@ from .signal_factories import (
 
 __all__ += ["broadband", "db_to_voltage", "isotropic_noise", "linear",
             "narrowband", "sinusoidal"]
+
+from .overlap_save import OverlapSaveFilter
+
+__all__ += ["OverlapSaveFilter"]

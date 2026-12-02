@@ -311,3 +311,46 @@ inputs = InputSignals(
 
 ファクトリは設定だけを作成します。時間変化によって周波数が負になるなどの
 不正な設定は、従来どおり指定時刻での評価時に検出されます。
+
+## OverlapSaveFilter：連続 FIR フィルタ
+
+`HistoryBuffer` に入力履歴を保持し、overlap-save 法で FFT 畳み込みを行います。
+NumPy のみを使用し、固定の一次元 FIR を各チャンネルに独立に適用します。
+
+```python
+import numpy as np
+from utils import OverlapSaveFilter
+
+h = np.array([0.25, 0.5, 0.25])
+filt = OverlapSaveFilter(h, fft_size=8, axis=-1)
+y1 = filt.process([1., 2., 3.])
+y2 = filt.process([4., 5.])
+# 系列終了後の残響が必要な場合は M−1 点のゼロを入力する。
+tail = filt.process(np.zeros(len(h) - 1))
+np.testing.assert_allclose(
+    np.concatenate([y1, y2, tail]),
+    np.convolve([1., 2., 3., 4., 5.], h),
+)
+filt.reset()
+```
+
+- `coefficients`: 有限値からなる空でない一次元 FIR。先頭が遅延ゼロの係数。
+  内部にコピーし、`coefficients` プロパティもコピーを返します。
+- `fft_size`: 係数数 M 以上の整数。既定値は `2*M-1` 以上の最小の2の累乗。
+  フィルタの FFT は初期化時に計算して再利用します。
+- `block_size`: 一回の FFT で扱える新規入力長 `fft_size-M+1`（読み取り専用）。
+- `axis`: 時間軸。その他の軸は独立したチャンネルとして扱います。
+- `process(x)`: 任意長の入力を内部で分割し、入力と同じ shape の出力を返します。
+  ブロックが満杯になるまで待つことはありません。初回の履歴はゼロです。
+- `reset()`: 履歴と入力の shape/dtype 制約を解除します。係数は変更しません。
+
+実数は float64、複素入力または複素係数の場合は complex128 で計算します。
+最初の空でない入力で、変換後の dtype と時間軸以外の shape が固定されます。
+実数係数の場合、系列途中での実数・複素入力の切替には `reset()` が必要です。
+空入力は検証のみ行い、同じ shape の空配列を返して状態を変更しません。
+入力には有限の数値を指定してください。入力・出力・履歴は独立した配列です。
+
+出力は因果的な線形畳み込みに対応し、初期の立ち上がり過渡を含みます。
+末尾の残響は自動出力しません。必要なら同じチャンネル shape と適切な dtype で
+M−1 点のゼロを入力してください。フィルタ設計、係数の時間変化、アレイ投影、
+チャンネル間の混合はこのクラスには含みません。
