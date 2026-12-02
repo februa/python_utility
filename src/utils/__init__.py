@@ -24,3 +24,7 @@ __all__ += ["broadband", "db_to_voltage", "isotropic_noise", "linear",
 from .overlap_save import OverlapSaveFilter
 
 __all__ += ["OverlapSaveFilter"]
+
+from .array_geometry import ArrayGeometry
+
+__all__ += ["ArrayGeometry"]
