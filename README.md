@@ -501,3 +501,66 @@ FFT 長・加算順序が変わるため、最適化前との差は浮動小数�
 
 この測定は固定設定での定常生成です。フィルタ再設計、ハードウェア、FFT 長、音源数で
 速度差は変わります。キャッシュする応答のメモリ量は方向数×素子数×周波数ビン数に比例します。
+
+## FrequencyGrid：周波数格子とスライス
+
+`FrequencyGrid(fs, dF)` は 0 Hz から fs Hz **まで両端を含む**格子です。
+`fs / dF` は正の整数が必要で、`nfft = fs / dF`、`nbin = nfft + 1`。
+浮動小数点の丸め誤差のみ許容し、`dF` は `fs / nfft` に正規化します。
+設定とビン数は読み取り専用、`frequencies` と `indices` は独立した配列です。
+
+```python
+from utils import FrequencyGrid
+
+freq = FrequencyGrid(fs=8000, dF=10)
+print(freq.fs, freq.dF, freq.nfft, freq.nbin)  # 8000, 10, 800, 801
+freq.nearest_index(1003)       # 100
+freq.get_slice(1003, n=0)       # slice(100, 101)
+freq.get_slice(1003, n=2)   # slice(98, 103): 中心＋左右各2ビン
+freq.get_slice(1003, 1050)     # slice(101, 106): 区間内のビンのみ
+freq.full_slice               # slice(0, 801): 0〜fs（両端含む）
+freq.half_slice               # slice(0, 401): 0〜fs/2（両端含む）
+freq.fft_slice                # slice(0, 800): 0〜fs（fsを除く）
+selected_hz = freq.frequencies[freq.get_slice(1000, 2000)]
+# spectrum = np.fft.fft(x, n=freq.nfft)
+# band = spectrum[..., freq.get_slice(1000, 2000)]
+```
+
+最近傍が同距離なら高周波側を選び、範囲外は最寄りの端点を選びます。
+周囲のスライスは端で切り詰め、反対側への折り返しはしません。
+範囲指定は両端を含み、該当ビンがない場合は空になります。
+奇数の `nfft` では fs/2 のビンは存在せず、`half_slice` はその直下までです。
+
+fs 端点は FFT の DC と同じ周期位置ですが、格子では別の点として保持します。
+通常の FFT 配列の長さは `nbin` ではなく `nfft` です。
+`frequencies[fft_slice]` は FFT 順序を 0〜fs 未満で表現した軸で、
+fs/2 より上は負周波数に相当します。`frequencies[half_slice]` は
+`np.fft.rfft` の周波数軸に対応します。
+
+`get_slice(f)` は `get_slice(f, n=0)` と同じです。
+第一引数を1次元配列にすると、各周波数の最近傍と左右各 `n` ビンの和集合を
+昇順・重複なしの整数インデックス配列として返します（空配列にも対応）。
+
+```python
+selection = freq.get_slice([1003, 1020, 2000], n=1)
+# array([99, 100, 101, 102, 103, 199, 200, 201])
+selected_hz = freq.frequencies[selection]
+# band = spectrum[..., selection]
+```
+
+スカラー指定は `slice`、配列指定は整数配列を返します。
+配列による NumPy の選択結果はビューではなくコピーになります。
+`stop` による範囲指定と `n` の併用、配列と `stop` の併用はエラーです。
+`nearest_slice` と `around_slice` は互換用として残しています。
+
+`freq[...]` でビン番号から周波数 [Hz] を取得できます。
+整数、負の添字、スライス、整数配列、ブールマスクなど、NumPy と同じ添字を使えます。
+代入は非対応です。`len(freq)` は `nbin` を返します。
+
+```python
+freq[100]                            # 1000.0 Hz
+freq[-1]                             # 8000.0 Hz
+freq[98:103]                         # [980, 990, 1000, 1010, 1020] Hz
+freq[freq.get_slice([1003, 2000])]     # [1000, 2000] Hz
+freq[freq.half_slice]                 # 0〜fs/2 の周波数配列
+```

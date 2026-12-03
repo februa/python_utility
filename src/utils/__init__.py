@@ -32,3 +32,7 @@ __all__ += ["ArrayGeometry"]
 from .signal_generator import SignalGenerator
 
 __all__ += ["SignalGenerator"]
+
+from .frequency_grid import FrequencyGrid
+
+__all__ += ["FrequencyGrid"]

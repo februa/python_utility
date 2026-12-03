@@ -1,0 +1,152 @@
+"""0 Hz から fs Hz までの周波数格子とビン選択。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import math
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+
+@dataclass(frozen=True, slots=True)
+class FrequencyGrid:
+    """fs 端点を含む格子。fs/dF は整数でなければならない。
+
+    nfft は FFT 長、nbin は端点を含む格子点数（nfft+1）。
+    fs のビンは FFT の DC と同じ周期位置なので、FFT 配列には
+    fft_slice を使う。周波数の単位は Hz。
+    """
+
+    fs: float
+    dF: float
+    _nfft: int = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        fs, df = float(self.fs), float(self.dF)
+        if not math.isfinite(fs) or fs <= 0:
+            raise ValueError("fs must be positive and finite")
+        if not math.isfinite(df) or df <= 0:
+            raise ValueError("dF must be positive and finite")
+        ratio = fs / df
+        if not math.isfinite(ratio):
+            raise ValueError("fs/dF must be a finite integer")
+        nfft = round(ratio)
+        if nfft < 1 or not math.isclose(ratio, nfft, rel_tol=0, abs_tol=1e-9):
+            raise ValueError("fs/dF must be a positive integer")
+        object.__setattr__(self, "fs", fs)
+        object.__setattr__(self, "dF", fs / nfft)
+        object.__setattr__(self, "_nfft", nfft)
+
+    @property
+    def nfft(self) -> int:
+        return self._nfft
+
+    @property
+    def nbin(self) -> int:
+        return self.nfft + 1
+
+    @property
+    def indices(self) -> NDArray[np.int64]:
+        """全ビンのインデックス（独立した配列）。"""
+        return np.arange(self.nbin, dtype=np.int64)
+
+    @property
+    def frequencies(self) -> NDArray[np.float64]:
+        """0 と fs の両端を含む周波数（独立した配列）。"""
+        return np.linspace(0, self.fs, self.nbin)
+
+    def __getitem__(self, key):
+        """ビンの添字で周波数を取得する。NumPy の配列アクセスに従う。"""
+        return self.frequencies[key]
+
+    def __len__(self) -> int:
+        """fs 端点を含むビン数。"""
+        return self.nbin
+
+    @property
+    def full_slice(self) -> slice:
+        """0 <= f <= fs。"""
+        return slice(0, self.nbin)
+
+    @property
+    def half_slice(self) -> slice:
+        """0 <= f <= fs/2。奇数 FFT 長では fs/2 未満まで。"""
+        return slice(0, self.nfft // 2 + 1)
+
+    @property
+    def fft_slice(self) -> slice:
+        """0 <= f < fs。通常の FFT 配列と同じ nfft 点。"""
+        return slice(0, self.nfft)
+
+    def nearest_index(self, frequency: float) -> int:
+        """最近傍ビン。同距離なら高周波側、範囲外なら端点を返す。"""
+        frequency = float(frequency)
+        if not math.isfinite(frequency):
+            raise ValueError("frequency must be finite")
+        frequency = min(self.fs, max(0.0, frequency))
+        return min(self.nfft, int(math.floor(frequency / self.dF + 0.5)))
+
+    def nearest_slice(self, frequency: float) -> slice:
+        """互換 API。get_slice(frequency, n=0) と同じ。"""
+        return self.get_slice(frequency, n=0)
+
+    def around_slice(self, frequency: float, n: int) -> slice:
+        """互換 API。get_slice(frequency, n=n) と同じ。"""
+        return self.get_slice(frequency, n=n)
+
+    def get_slice(
+        self, start: ArrayLike, stop: float | None = None, *, n: int | None = None,
+    ) -> slice | NDArray[np.int64]:
+        """周波数または区間から、配列の添字として使える選択を返す。
+
+        get_slice(f, n=0): 最近傍と左右各 n ビンの slice（省略時 n=0）。
+        get_slice([f1, f2, ...], n=0): 各近傍の和集合を昇順・重複なしの
+        整数配列で返す。空配列も可。入力は1次元に限定する。
+        get_slice(start, stop): 両端を含む区間内のビンの slice。
+        stop と n の同時指定、および配列と stop の同時指定は不可。
+
+        最近傍は同距離なら高周波側、範囲外なら端点。周囲は端で切り詰める。
+        区間指定では端点を最近傍に丸めず、該当ビンがなければ空になる。
+        区間端点の浮動小数点誤差はビン座標の 1e-10 まで許容する。
+        配列指定は NumPy の advanced indexing となり、選択結果はコピー。
+        """
+        values = np.asarray(start, dtype=np.float64)
+        if values.ndim > 1 or not np.all(np.isfinite(values)):
+            raise ValueError("start must be a finite scalar or 1-D array")
+        if stop is None:
+            n = 0 if n is None else n
+            if isinstance(n, (bool, np.bool_)) or not isinstance(n, (int, np.integer)) or n < 0:
+                raise ValueError("n must be a nonnegative integer")
+            n = int(n)
+
+            def neighborhood(frequency: float) -> slice:
+                i = self.nearest_index(frequency)
+                return slice(max(0, i - n), min(self.nbin, i + n + 1))
+
+            if values.ndim == 0:
+                return neighborhood(float(values))
+            # 先に区間を併合して、重複するビンの配列生成を避ける。
+            intervals = sorted((s.start, s.stop) for s in map(neighborhood, values))
+            merged = []
+            for lo, hi in intervals:
+                if merged and lo <= merged[-1][1]:
+                    merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+                else:
+                    merged.append((lo, hi))
+            if not merged:
+                return np.empty(0, dtype=np.int64)
+            return np.concatenate([np.arange(lo, hi, dtype=np.int64) for lo, hi in merged])
+        if n is not None or values.ndim != 0:
+            raise ValueError("stop requires scalar start and cannot be combined with n")
+        start, stop = float(start), float(stop)
+        if not math.isfinite(start) or not math.isfinite(stop) or start > stop:
+            raise ValueError("a finite nondecreasing range is required")
+        if stop < 0:
+            return slice(0, 0)
+        if start > self.fs:
+            return slice(self.nbin, self.nbin)
+        i = math.ceil(max(0.0, start) / self.dF - 1e-10)
+        j = math.floor(min(self.fs, stop) / self.dF + 1e-10) + 1
+        i = min(self.nbin, max(0, i))
+        return slice(i, min(self.nbin, max(i, j)))
