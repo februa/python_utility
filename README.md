@@ -274,6 +274,41 @@ noise_psd = inputs.noise_psd("0", edges=[0, 500, 1000, 2000], t=2.0)
   `signals` / `noises` はリストのコピー、各設定は変更不可の dataclass です。
   更新は新しい設定を渡して行います。
 
+### 白色雑音の設定
+
+`spectrum` を省略する（または `None` を指定する）と、指定帯域内で PSD が
+一定の帯域制限白色雑音になります。`isotropic_noise` はこれに空間的な等方性を
+指定するファクトリです。白色という周波数特性と、等方性という空間特性は別であり、
+素子ごとに独立な雑音を意味するものではありません。
+
+```python
+from utils import InputSignals, isotropic_noise, db_to_voltage
+
+fs = 8000.0
+inputs = InputSignals(
+    noises=[
+        # 500～2000 Hz の帯域制限白色雑音（帯域幅 1500 Hz）
+        isotropic_noise(500, 2000, NL=60),
+        # 全ナイキスト帯域の白色雑音（帯域幅 fs/2）
+        isotropic_noise(0, fs / 2, NL=60),
+    ],
+    db_to_v=db_to_voltage(reference_v=1e-6),
+)
+
+rms = inputs.noise_voltage("0", t=0)  # 0.001 V RMS
+psd = inputs.noise_psd("0", edges=[0, 500, 1000, 2000, 2500])
+# [0, 6.666...e-10, 6.666...e-10, 0] V²/Hz
+```
+
+`NL` は指定帯域全体のレベルです。帯域幅を `B = f_high - f_low`、変換後の
+RMS 電圧を `V` とすると、総パワーは `V**2`、帯域内の片側 PSD は `V**2 / B`。
+同じ NL と変換関数なら、帯域を変えても総パワーは変わりません。
+ビンが帯域の端をまたぐ場合、PSD はビン幅全体で平均した値を返します。
+
+この定義では、電圧変換に `sqrt(fs/2)` や `sqrt(B)` を追加しません。
+その係数が必要なのは、NL を 1 Hz 当たりのスペクトルレベルとして与える場合です。
+上の例は設定と理論 PSD の評価で、波形生成は行いません。
+
 ### ファクトリ関数で短く定義する
 
 既存のクラスと同じ設定オブジェクトを返す関数を用意しています。
