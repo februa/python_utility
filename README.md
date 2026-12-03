@@ -605,7 +605,7 @@ freq.nearest_index(1003)       # 100
 freq.get_slice(1003, n=0)       # slice(100, 101)
 freq.get_slice(1003, n=2)   # slice(98, 103): 中心＋左右各2ビン
 freq.get_slice(1003, 1050)     # slice(101, 106): 区間内のビンのみ
-freq.full_slice               # slice(0, 801): 0〜fs（両端含む）
+freq.full_slice               # slice(0, 800): 0〜fs未満（nfft点）
 freq.half_slice               # slice(0, 401): 0〜fs/2（両端含む）
 freq.fft_slice                # slice(0, 800): 0〜fs（fsを除く）
 selected_hz = freq.frequencies[freq.get_slice(1000, 2000)]
@@ -620,7 +620,7 @@ selected_hz = freq.frequencies[freq.get_slice(1000, 2000)]
 
 fs 端点は FFT の DC と同じ周期位置ですが、格子では別の点として保持します。
 通常の FFT 配列の長さは `nbin` ではなく `nfft` です。
-`frequencies[fft_slice]` は FFT 順序を 0〜fs 未満で表現した軸で、
+`full` は FFT 順序を 0〜fs 未満で表現した軸で、
 fs/2 より上は負周波数に相当します。`frequencies[half_slice]` は
 `np.fft.rfft` の周波数軸に対応します。
 
@@ -650,4 +650,24 @@ freq[-1]                             # 8000.0 Hz
 freq[98:103]                         # [980, 990, 1000, 1010, 1020] Hz
 freq[freq.get_slice([1003, 2000])]     # [1000, 2000] Hz
 freq[freq.half_slice]                 # 0〜fs/2 の周波数配列
+```
+
+周波数配列が直接必要な場合は、`full`、`half` を使えます。
+それぞれ `freq[freq.full_slice]`、`freq[freq.half_slice]` と同じ値を返します。
+返された配列を変更しても設定には影響しません。
+`full` は fs 端点を除く nfft 点です。fs 端点も必要なら `freq.frequencies` または
+`freq[:]` を使います。`fft_slice` は `full_slice` の互換名として残しています。
+
+```python
+freq.full     # 0〜fs未満（nfft点）
+freq.half     # 0〜fs/2（rfftの周波数軸）
+# ax.plot(freq.half, abs(spectrum[..., freq.half_slice]))
+```
+
+`nbin_full` は `len(freq.full)`、`nbin_half` は `len(freq.half)` に対応します。
+周波数配列を生成せずにビン数を取得できます。
+
+```python
+freq.nbin_full  # nfft（fs=8000, dF=10 なら 800）
+freq.nbin_half  # nfft // 2 + 1（同じ設定なら 401）
 ```

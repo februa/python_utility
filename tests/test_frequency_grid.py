@@ -16,8 +16,13 @@ class FrequencyGridTests(unittest.TestCase):
             assert_array_equal(g.indices, np.arange(n + 1))
             assert_allclose(g.frequencies[g.half_slice], np.fft.rfftfreq(n, 1 / g.fs))
             assert_allclose(g.frequencies[g.fft_slice], np.arange(n) * g.dF)
-            self.assertEqual(g.frequencies[g.full_slice][-1], g.fs)
-            self.assertEqual(g.get_slice(0, g.fs), g.full_slice)
+            assert_allclose(g.full, np.arange(n) * g.dF)
+            self.assertEqual(len(g.full), g.nfft)
+            self.assertLess(g.full[-1], g.fs)
+            assert_array_equal(g.full, g[g.full_slice])
+            assert_allclose(g.half, np.fft.rfftfreq(n, 1 / g.fs))
+            self.assertFalse(hasattr(g, "fft"))
+            self.assertEqual(g.get_slice(0, g.fs), slice(0, g.nbin))
             self.assertEqual(g.get_slice(0, g.fs / 2), g.half_slice)
 
     def test_nearest_and_neighborhood(self):
@@ -29,7 +34,7 @@ class FrequencyGridTests(unittest.TestCase):
         self.assertEqual(g.around_slice(50, 2), slice(3, 8))
         self.assertEqual(g.around_slice(0, 2), slice(0, 3))
         self.assertEqual(g.around_slice(100, 2), slice(8, 11))
-        self.assertEqual(g.around_slice(50, 100), g.full_slice)
+        self.assertEqual(g.around_slice(50, 100), slice(0, g.nbin))
 
     def test_ranges_and_float_endpoints(self):
         g = FrequencyGrid(1, 0.1)

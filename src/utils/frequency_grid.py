@@ -15,7 +15,7 @@ class FrequencyGrid:
 
     nfft は FFT 長、nbin は端点を含む格子点数（nfft+1）。
     fs のビンは FFT の DC と同じ周期位置なので、FFT 配列には
-    fft_slice を使う。周波数の単位は Hz。
+    full_slice を使う。周波数の単位は Hz。
     """
 
     fs: float
@@ -47,6 +47,16 @@ class FrequencyGrid:
         return self.nfft + 1
 
     @property
+    def nbin_full(self) -> int:
+        """full のビン数（fs 端点を除く）。"""
+        return self.nfft
+
+    @property
+    def nbin_half(self) -> int:
+        """half のビン数。偶数 FFT 長ではナイキストビンを含む。"""
+        return self.nfft // 2 + 1
+
+    @property
     def indices(self) -> NDArray[np.int64]:
         """全ビンのインデックス（独立した配列）。"""
         return np.arange(self.nbin, dtype=np.int64)
@@ -66,8 +76,8 @@ class FrequencyGrid:
 
     @property
     def full_slice(self) -> slice:
-        """0 <= f <= fs。"""
-        return slice(0, self.nbin)
+        """0 <= f < fs。通常の FFT 配列と同じ nfft 点。"""
+        return slice(0, self.nfft)
 
     @property
     def half_slice(self) -> slice:
@@ -76,8 +86,18 @@ class FrequencyGrid:
 
     @property
     def fft_slice(self) -> slice:
-        """0 <= f < fs。通常の FFT 配列と同じ nfft 点。"""
-        return slice(0, self.nfft)
+        """互換 API。full_slice と同じ。"""
+        return self.full_slice
+
+    @property
+    def full(self) -> NDArray[np.float64]:
+        """0 <= f < fs の周波数配列 [Hz]。nfft 点。"""
+        return self[self.full_slice]
+
+    @property
+    def half(self) -> NDArray[np.float64]:
+        """0 <= f <= fs/2 の周波数配列 [Hz]。rfft の周波数軸。"""
+        return self[self.half_slice]
 
     def nearest_index(self, frequency: float) -> int:
         """最近傍ビン。同距離なら高周波側、範囲外なら端点を返す。"""
