@@ -6,7 +6,7 @@ import numpy as np
 from .array_geometry import ArrayGeometry
 from .buffer import _integer
 from .input_signals import (InputSignals, NarrowBandSignal, BroadBandSignal,
-                            IsotropicNoise, _finite, _band_psd)
+                            IsotropicNoise, UncorrNoise, _finite, _band_psd)
 from .history import HistoryBuffer
 
 
@@ -158,6 +158,39 @@ class IsotropicNoiseGenerator:
         return amplitude * base, None if delta is None else amplitude * delta
 
 
+class _UncorrelatedFilteredNoise(_FilteredNoise):
+    """チャネルごとの独立入力に共通 FIR を適用。空間投影は行わない。"""
+
+    def __init__(self, owner, seed):
+        super().__init__(owner, seed, [(0., 0.)] * owner.n_channels)
+
+    def _filters(self, low, high, spectrum, directions):
+        o = self.owner
+        kernel = _band_kernel(low, high, spectrum, o.fs, o._fir_taps)
+        return np.fft.rfft(kernel, n=o._fft_size)
+
+    @staticmethod
+    def _apply(filters, spectrum):
+        # チャネル間で加算・正規化しない。応答は1本だけを保持する。
+        return spectrum * filters
+
+
+class UncorrNoiseGenerator:
+    """内部生成器。各素子に独立した帯域雑音を生成する。"""
+
+    def __init__(self, spec, owner, seed):
+        self.spec, self.owner = spec, owner
+        self.noise = _UncorrelatedFilteredNoise(owner, seed)
+
+    def generate(self, start, count):
+        o = self.owner
+        s = self.spec.at(start / o.fs)
+        amplitude = o._voltage(s.NL, s.db_to_v)
+        base, delta = self.noise.generate(count, s.bandpass.f_low, s.bandpass.f_high,
+                                          s.spectrum, self.noise.directions)
+        return amplitude * base, None if delta is None else amplitude * delta
+
+
 class SignalGenerator:
     """InputSignals の設定から実数波形 (channels, samples) を連続生成する。
 
@@ -196,8 +229,8 @@ class SignalGenerator:
         self._signals, self._noises = inputs.signals, inputs.noises
         if any(type(s) not in (NarrowBandSignal, BroadBandSignal) for s in self._signals):
             raise TypeError('signals require NarrowBandSignal or BroadBandSignal')
-        if any(type(s) is not IsotropicNoise for s in self._noises):
-            raise TypeError('noises require IsotropicNoise')
+        if any(type(s) not in (IsotropicNoise, UncorrNoise) for s in self._noises):
+            raise TypeError('noises require IsotropicNoise or UncorrNoise')
         self._levels = InputSignals(db_to_v=inputs.db_to_v)
         for s in self._signals + self._noises:
             if s.db_to_v is None and inputs.db_to_v is None:
@@ -235,6 +268,8 @@ class SignalGenerator:
                 g = NarrowBandGenerator(s, self)
             elif type(s) is BroadBandSignal:
                 g = BroadBandGenerator(s, self, seed)
+            elif type(s) is UncorrNoise:
+                g = UncorrNoiseGenerator(s, self, seed)
             else:
                 g = IsotropicNoiseGenerator(s, self, seed)
             self._generators.append(g)
