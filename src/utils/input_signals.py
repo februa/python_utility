@@ -147,6 +147,15 @@ class Noise:
 
 
 @dataclass(frozen=True, kw_only=True)
+class UncorrNoise(Noise):
+    """素子間で全時間差にわたり無相関な雑音の設定。
+
+    NL と spectrum は各素子に共通の単一点の特性。
+    時間方向の自己相関は許容し、帯域と spectrum で決まる。
+    """
+
+
+@dataclass(frozen=True, kw_only=True)
 class IsotropicNoise(Noise):
     """dimension=2: 水平面の全方位、3: 球面全体で一様な雑音。"""
 

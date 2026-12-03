@@ -8,18 +8,18 @@ __all__ = ["Buffer", "HistoryBuffer", "beam_directions"]
 
 from .input_signals import (
     BandPassSpec, BroadBandSignal, InputSignals, IsotropicNoise,
-    NarrowBandSignal, Noise, Signal,
+    NarrowBandSignal, Noise, Signal, UncorrNoise,
 )
 
 __all__ += ["BandPassSpec", "BroadBandSignal", "InputSignals", "IsotropicNoise",
-            "NarrowBandSignal", "Noise", "Signal"]
+            "NarrowBandSignal", "Noise", "Signal", "UncorrNoise"]
 
 from .signal_factories import (
-    broadband, db_to_voltage, isotropic_noise, linear, narrowband, sinusoidal,
+    broadband, db_to_voltage, isotropic_noise, linear, narrowband, sinusoidal, uncorr_noise,
 )
 
 __all__ += ["broadband", "db_to_voltage", "isotropic_noise", "linear",
-            "narrowband", "sinusoidal"]
+            "narrowband", "sinusoidal", "uncorr_noise"]
 
 from .overlap_save import OverlapSaveFilter
 

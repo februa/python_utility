@@ -5,7 +5,7 @@ import math
 
 from .input_signals import (
     BandPassSpec, BroadBandSignal, IsotropicNoise, NarrowBandSignal,
-    Parameter, SpectrumShape, VoltageConverter, _finite,
+    Parameter, SpectrumShape, VoltageConverter, UncorrNoise, _finite,
 )
 
 
@@ -31,6 +31,14 @@ def isotropic_noise(f_low: Parameter, f_high: Parameter, *, NL: Parameter,
     """帯域付き等方性雑音。BandPassSpec を内部で作成する。"""
     return IsotropicNoise(NL=NL, bandpass=BandPassSpec(f_low=f_low, f_high=f_high),
                           dimension=dimension, spectrum=spectrum, db_to_v=db_to_v)
+
+
+def uncorr_noise(f_low: Parameter, f_high: Parameter, *, NL: Parameter,
+                 spectrum: SpectrumShape | None = None,
+                 db_to_v: VoltageConverter | None = None) -> UncorrNoise:
+    """素子間で無相関な雑音設定。NL は各素子の帯域全体のレベル。"""
+    return UncorrNoise(NL=NL, bandpass=BandPassSpec(f_low=f_low, f_high=f_high),
+                       spectrum=spectrum, db_to_v=db_to_v)
 
 
 def linear(initial: float, rate: float, *, t0: float = 0.0) -> Parameter:

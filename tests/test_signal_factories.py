@@ -44,3 +44,20 @@ class FactoryTests(unittest.TestCase):
                       lambda: isotropic_noise(0, 100, NL=0, dimension=4)):
             with self.assertRaises(ValueError):
                 build()
+
+    def test_uncorrelated_noise_management_and_psd(self):
+        from utils import UncorrNoise, uncorr_noise
+        noise = uncorr_noise(10, 30, NL=linear(0, 20), spectrum=lambda f: f,
+                             db_to_v=db_to_voltage(1))
+        inputs = InputSignals(noises=[noise, isotropic_noise(10, 30, NL=0)],
+                              db_to_v=db_to_voltage(2))
+        snapshot = inputs.at(1)
+        self.assertIsInstance(snapshot.noises[0], UncorrNoise)
+        self.assertEqual(snapshot.noises[0].NL, 20)
+        self.assertEqual(inputs.noise_voltage('0', 1), 10)
+        np.testing.assert_allclose(inputs.noise_psd('0', [0, 10, 20, 30], t=1),
+                                   [0, 3.75, 6.25])
+        inputs.add_noise('white', uncorr_noise(10, 30, NL=0))
+        np.testing.assert_allclose(inputs.noise_psd('white', [0, 10, 30, 40]),
+                                   [0, .2, 0])
+        self.assertIsInstance(inputs.remove_noise('white'), UncorrNoise)
