@@ -101,3 +101,77 @@ class FrequencyGridTests(unittest.TestCase):
                               ([10], {"n": 1.5})]:
             with self.subTest(start=start, kwargs=kwargs), self.assertRaises(ValueError):
                 g.get_slice(start, **kwargs)
+
+    def test_signal_bins_mixed_time_varying_and_processing(self):
+        from utils import InputSignals, narrowband, broadband, linear, isotropic_noise
+        g = FrequencyGrid(100, 10)
+        inputs = InputSignals(
+            [narrowband(linear(10, 10), SL=0), broadband(29, 41, SL=0)],
+            [isotropic_noise(0, 50, NL=0)])
+        assert_array_equal(g.signal_bins(inputs, t=0), [1, 3, 4])
+        assert_array_equal(g.signal_bins(inputs, t=1, n=1), [1, 2, 3, 4, 5])
+        x = np.arange(20).reshape(2, 10)
+        spectrum = np.fft.rfft(x)
+        bins = g.signal_bins(inputs, t=1)
+        selected = spectrum[..., bins]
+        self.assertEqual(selected.shape, (2, 3))
+        output = np.zeros_like(spectrum)
+        output[..., bins] = selected
+        assert_allclose(output[..., bins], spectrum[..., bins])
+
+    def test_signal_bins_domains_and_empty_bands(self):
+        from utils import narrowband, broadband
+        g = FrequencyGrid(100, 10)
+        signals = [narrowband(f, SL=0) for f in (0, 50, 60, 100, 110)]
+        assert_array_equal(g.signal_bins(signals, n=1), [0, 1, 4, 5])
+        assert_array_equal(g.signal_bins(signals, domain='full'), [0, 5, 6])
+        assert_array_equal(g.signal_bins(broadband(11, 19, SL=0), n=2), [])
+        assert_array_equal(g.signal_bins(broadband(40, 80, SL=0), n=1), [3, 4, 5])
+        assert_array_equal(g.signal_bins([], n=1), [])
+        odd = FrequencyGrid(90, 10)
+        assert_array_equal(odd.signal_bins(narrowband(45, SL=0)), [4])
+        assert_array_equal(g.signal_bins(narrowband(99, SL=0), domain='full'), [9])
+        for kwargs in ({'n': True}, {'n': -1}, {'domain': 'bad'}, {'t': np.nan}):
+            with self.assertRaises(ValueError):
+                g.signal_bins([], **kwargs)
+        with self.assertRaises(TypeError):
+            g.signal_bins([object()])
+
+    def test_bin_indices_slices_and_domains(self):
+        g = FrequencyGrid(100, 10)
+        for domain, count in [('half', 6), ('full', 10)]:
+            for selection in (slice(None), slice(3, 20), slice(None, None, -1),
+                              slice(-4, -1, 2), slice(4, 2)):
+                indices = g.bin_indices(selection, domain=domain)
+                self.assertIsInstance(indices, range)
+                self.assertEqual(list(indices), list(range(count))[selection])
+                self.assertEqual(list(indices), list(range(count))[selection])
+        self.assertEqual(list(g.bin_indices(g.get_slice(30, n=1))), [2, 3, 4])
+
+    def test_bin_indices_arrays_and_validation(self):
+        from utils import narrowband
+        g = FrequencyGrid(100, 10)
+        bins = g.signal_bins([narrowband(20, SL=0), narrowband(40, SL=0)])
+        self.assertEqual(list(g.bin_indices(bins)), [2, 4])
+        values = np.array([4, -1, 2, 2])
+        indices = g.bin_indices(values)
+        values[:] = 0
+        self.assertIsInstance(indices, np.ndarray)
+        self.assertEqual(indices.dtype, np.int64)
+        self.assertEqual(list(indices), [4, 5, 2, 2])
+        self.assertEqual(list(indices), [4, 5, 2, 2])
+        self.assertEqual(list(g.bin_indices([])), [])
+        self.assertEqual(list(g.bin_indices(np.array([5], dtype=np.uint64))), [5])
+        for values in ([6], [-7], np.array([2**64-1], dtype=np.uint64)):
+            with self.assertRaises(IndexError):
+                g.bin_indices(values)
+        for values in ([1.0], [True]):
+            with self.assertRaises(TypeError):
+                g.bin_indices(values)
+        for values in (1, [[1]]):
+            with self.assertRaises(ValueError):
+                g.bin_indices(values)
+        with self.assertRaises(ValueError):
+            g.bin_indices(slice(None), domain='invalid')
+        with self.assertRaises(ValueError):
+            g.bin_indices(slice(None, None, 0))

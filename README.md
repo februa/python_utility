@@ -671,3 +671,79 @@ freq.half     # 0〜fs/2（rfftの周波数軸）
 freq.nbin_full  # nfft（fs=8000, dF=10 なら 800）
 freq.nbin_half  # nfft // 2 + 1（同じ設定なら 401）
 ```
+
+### 信号設定から処理対象ビンを選ぶ
+
+`FrequencyGrid.signal_bins()` は信号設定から、処理対象のビン番号を
+昇順・重複なしの整数配列で返します。既定の `domain="half"` は `rfft` 用です。
+
+```python
+import numpy as np
+from utils import FrequencyGrid, InputSignals, narrowband, broadband, linear
+
+freq = FrequencyGrid(fs=8000, dF=10)
+inputs = InputSignals(signals=[
+    narrowband(linear(1000, 10), SL=100),
+    narrowband(1020, SL=90),
+    broadband(2000, 2200, SL=80),
+])
+
+bins = freq.signal_bins(inputs, t=2.0, n=1)
+# 1020 Hz の最近傍±1ビンと、2000～2200 Hz の帯域内±1ビンの和集合
+selected_hz = freq[bins]
+x = np.zeros((4, freq.nfft))  # 実データに置き換える（素子数, 時間サンプル数）
+X = np.fft.rfft(x, n=freq.nfft, axis=-1)
+selected = X[..., bins]  # この配列だけを後段処理へ渡す
+for k in bins:
+    channel_values = X[..., k]
+    frequency_hz = freq[k]
+    # この周波数についてステアリング計算やビームフォーミングなどを行う
+
+# 選択ビンのみを残したスペクトルを組み立てる場合
+Y = np.zeros_like(X)
+Y[..., bins] = selected
+```
+
+- 単一の信号、信号リスト（iterable）、`InputSignals` を受け取ります。
+  `InputSignals` の雑音設定は選択に含めません。
+- `t` は秒。瞬時周波数と帯域端をその時刻で評価します。
+- 狭帯域は最近傍ビンと左右各 `n` ビン。広帯域は帯域内に中心周波数があるビンと
+  その両側各 `n` ビン。帯域内にビンがなければ空です。既定は `n=0`。
+- `domain="half"` は 0～fs/2、`domain="full"` は 0～fs 未満を対象とします。
+  対象外の狭帯域信号は無視します。対象内では最近傍の有効ビンを選びます
+  （奇数 FFT 長の fs/2 など、端点にビンがない場合も最後の有効ビン）。
+- 選択範囲は配列端で切り詰めます。周波数の折り返しや、実信号の負周波数側に
+  対応するビンの自動追加はしません。`full` では通常の FFT と同じ添字です。
+- 配列選択はコピーです。処理結果を反映するには `Y[..., bins] = result` と代入します。
+  FFT 自体は全ビンを計算し、その後段の処理対象を限定するユーティリティです。
+
+### 選択したビンを for 文で処理する
+
+`bin_indices(selection, domain="half")` は `slice` または1次元整数配列を受け取り、
+再利用可能なビン番号列を返します。`slice` には `range`、整数配列には独立した
+NumPy の int64 配列を返します。`slice` ではビン配列を作りません。
+
+```python
+selection = freq.get_slice(1000, n=2)
+bins = freq.bin_indices(selection)
+for k in bins:
+    channel_values = X[..., k]
+    frequency_hz = freq[k]
+    # このビンの処理を行う
+
+# 複数信号から選んだビン配列も同じ書き方で扱える
+for k in freq.bin_indices(freq.signal_bins(inputs, t=2.0, n=1)):
+    channel_values = X[..., k]
+
+# 通常の FFT の全ビンを反復
+for k in freq.bin_indices(slice(None), domain="full"):
+    frequency_hz = freq[k]
+```
+
+既定の `half` は rfft の長さ、`full` は FFT の長さを使います。
+`slice` は Python と同じ規則で端を切り詰め、負の添字や逆順にも対応します。
+整数配列は順序・重複を保持し、負の添字は選択した domain の末尾から数えます。
+配列の範囲外の添字は呼び出し時にエラーになります。配列は内部でコピーするため、
+呼び出し後に元の配列を変更しても反復対象は変わりません。
+返り値は変数に保持し、何度でも `for k in bins:` で反復できます。
+配列に統一したい場合は `np.asarray(bins)` を使えます。

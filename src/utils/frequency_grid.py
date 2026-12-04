@@ -170,3 +170,85 @@ class FrequencyGrid:
         j = math.floor(min(self.fs, stop) / self.dF + 1e-10) + 1
         i = min(self.nbin, max(0, i))
         return slice(i, min(self.nbin, max(i, j)))
+
+    def signal_bins(self, signals, *, t: float = 0.0, n: int = 0,
+                    domain: str = "half") -> NDArray[np.int64]:
+        """信号設定から処理ビンを昇順・重複なしで返す。
+
+        signals は単一信号、信号 iterable、または InputSignals。
+        狭帯域は最近傍と左右 n ビン、広帯域は帯域内ビンと左右 n ビン。
+        広帯域内にビンがなければ選択しない。雑音は対象外。
+        domain='half' は rfft、'full' は FFT の添字範囲。
+        範囲外の周波数は端へ丸めず無視し、折り返しや負周波数側の追加はしない。
+        """
+        from .input_signals import (
+            InputSignals, Signal, NarrowBandSignal, BroadBandSignal, _finite,
+        )
+
+        t = _finite(t, "t")
+        if isinstance(n, (bool, np.bool_)) or not isinstance(n, (int, np.integer)) or n < 0:
+            raise ValueError("n must be a nonnegative integer")
+        n = int(n)
+        if domain not in ("half", "full"):
+            raise ValueError("domain must be 'half' or 'full'")
+        count = self.nbin_half if domain == "half" else self.nbin_full
+        if isinstance(signals, InputSignals):
+            signals = signals.signals
+        elif isinstance(signals, Signal):
+            signals = [signals]
+        intervals = []
+        for signal in signals:
+            if not isinstance(signal, (NarrowBandSignal, BroadBandSignal)):
+                raise TypeError("signals must contain NarrowBandSignal or BroadBandSignal")
+            signal = signal.at(t)
+            if isinstance(signal, NarrowBandSignal):
+                if (domain == "half" and signal.f > self.fs / 2) or signal.f >= self.fs:
+                    continue
+                i = min(count - 1, self.nearest_index(signal.f))
+                lo, hi = i, i + 1
+            else:
+                selected = self.get_slice(signal.f_low, signal.f_high)
+                lo, hi = selected.start, min(count, selected.stop)
+                if lo >= hi:
+                    continue
+            intervals.append((max(0, lo - n), min(count, hi + n)))
+        merged = []
+        for lo, hi in sorted(intervals):
+            if merged and lo <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+            else:
+                merged.append((lo, hi))
+        if not merged:
+            return np.empty(0, dtype=np.int64)
+        return np.concatenate([np.arange(lo, hi, dtype=np.int64) for lo, hi in merged])
+
+
+    def bin_indices(self, selection: slice | ArrayLike, *,
+                  domain: str = "half") -> range | NDArray[np.int64]:
+        """slice または1次元整数配列から再利用可能なビン番号列を返す。
+
+        half は rfft、full は FFT の添字範囲。slice は Python の規則で
+        範囲を切り詰め、逆順も許容する。配列は順序・重複を保持し、範囲外は
+        IndexError。負の添字は選択 domain の末尾から数える。
+        slice は range、配列は独立した int64 配列を返す。
+        どちらも繰り返し反復できる。入力検証は呼び出し時に行う。
+        """
+        if domain not in ("half", "full"):
+            raise ValueError("domain must be 'half' or 'full'")
+        count = self.nbin_half if domain == "half" else self.nbin_full
+        if isinstance(selection, slice):
+            return range(*selection.indices(count))
+        values = np.asarray(selection)
+        if values.ndim != 1:
+            raise ValueError("selection must be a slice or a 1-D integer array")
+        # [] は NumPy で float dtype になるが空選択として許容する。
+        if values.size == 0:
+            return np.empty(0, dtype=np.int64)
+        if not np.issubdtype(values.dtype, np.integer):
+            raise TypeError("selection must contain integer bin indices")
+        if np.any(values >= count) or (np.issubdtype(values.dtype, np.signedinteger)
+                                       and np.any(values < -count)):
+            raise IndexError("bin index out of range for selected domain")
+        indices = values.astype(np.int64, copy=True)
+        indices[indices < 0] += count
+        return indices
