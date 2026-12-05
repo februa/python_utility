@@ -36,3 +36,7 @@ __all__ += ["SignalGenerator"]
 from .frequency_grid import FrequencyGrid
 
 __all__ += ["FrequencyGrid"]
+
+from .data_tip import DataTip, DataTipSelection
+
+__all__ += ["DataTip", "DataTipSelection"]

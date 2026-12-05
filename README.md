@@ -747,3 +747,80 @@ for k in freq.bin_indices(slice(None), domain="full"):
 呼び出し後に元の配列を変更しても反復対象は変わりません。
 返り値は変数に保持し、何度でも `for k in bins:` で反復できます。
 配列に統一したい場合は `np.asarray(bins)` を使えます。
+
+## Matplotlib のデータチップ
+
+描画機能を使う場合は `pip install -e '.[plot]'` で追加依存をインストールします。
+`DataTip` は `plt.connect` に直接渡せるコールバックです。
+
+```python
+import matplotlib.pyplot as plt
+from utils import DataTip
+
+fig, ax = plt.subplots()
+ax.plot([0, 1, 2], [1, 4, 2], label="signal")
+
+tip = DataTip(radius=10)  # 点への距離、単位はピクセル
+cid = plt.connect("motion_notify_event", tip)
+leave_cid = plt.connect("figure_leave_event", tip)
+click_cid = plt.connect("button_press_event", tip)
+release_cid = plt.connect("button_release_event", tip)  # クリックとドラッグを判別
+plt.show()
+```
+
+`tip` は接続中、変数として保持してください。複数Figureでは各canvasに接続します。
+マウス付近のデータをオレンジ色の点で強調し、元データとインデックス（0始まり）を表示します。
+ホバー中のチップは範囲外に移動すると消え、ドラッグ中やツールバーのパン・ズーム中は表示しません。
+`button_press_event` と `button_release_event` にも接続すると、左クリックで選択点のチップを固定できます。
+別の点へ移動しても固定分は残り、複数のチップを表示できます。
+固定済みの点やチップ上では重複表示せず、固定チップ本体または同じ点を左クリックすると削除します。
+固定チップの枠内を左ドラッグすると、元の点に対するマウスの方向に応じて
+右上・左上・左下・右下のいずれかに配置します。点からの間隔は12ポイントです。
+5ピクセル以上動かすとドラッグになり、動かさず離すと従来どおり削除します。
+固定してからチップの枠をドラッグしてください。Figure外へ出るとドラッグを終了し、
+その時点の配置を保持します。3Dでもチップ操作中はグラフを回転させません。
+`tip.clear_pinned()` で固定分を一括削除できます。
+固定位置はリサイズ・ズーム・3D回転に追従し、値は固定した時点のものを保持します。
+ラベル同士の重なりの自動調整は行いません。
+
+- `plot(x, y)`：画面上で最も近い実サンプルの `x, y`。線分の補間値は使いません。
+- 3D `plot(x, y, z)`：投影後に最も近い実サンプルの `x, y, z`。
+- `imshow(A)`：カーソル下の画素の行・列、中心座標、元の値。
+  `origin`、`extent`、反転軸に対応し、RGB/RGBAでは色の配列を表示します。
+- `pcolormesh(X, Y, C)`：カーソル下のセルの行・列、四隅の平均座標、`C`。
+  Gouraud表示は最も近い頂点の元の値を表示します。
+- `plot_surface` / `plot_wireframe`：以下のように格子を登録すると、
+  投影後に最も近い元の格子点の `x, y, z` を表示します。
+
+```python
+import numpy as np
+
+fig = plt.figure()
+ax = fig.add_subplot(projection="3d")
+X, Y = np.meshgrid(np.linspace(-2, 2, 30), np.linspace(-2, 2, 30))
+Z = np.sin(X) * np.cos(Y)
+surface = ax.plot_surface(X, Y, Z)
+
+tip = DataTip()
+tip.add_mesh(surface, X, Y, Z)  # wireframeでも同じ登録方法
+plt.connect("motion_notify_event", tip)
+plt.connect("figure_leave_event", tip)
+plt.connect("button_press_event", tip)
+plt.connect("button_release_event", tip)
+plt.show()
+```
+
+3Dは面による遮蔽を判定せず、登録された格子全体から選びます。
+描画側で間引いた場合も登録した元の格子が対象です。登録配列はコピーされるため、
+元データを更新した場合は再登録します。点検索は各移動時に全点を走査します。
+画像・セルと線が重なる場合は近くの線の点を優先します。
+`pcolor` のPolyQuadMeshなど、上記以外のArtistは対象外です。
+
+表示内容は `DataTip(formatter=lambda s: ...)` で変更できます。
+引数の `DataTipSelection` には `artist`、`index`、`values`、画面座標 `xy` が入り、
+現在の選択は `tip.selection`（未選択時は `None`）からも参照できます。
+固定した選択は `tip.pinned` から参照できます。
+接続解除は `plt.disconnect(cid)`、`plt.disconnect(leave_cid)`、
+`plt.disconnect(click_cid)`、`plt.disconnect(release_cid)`、
+作成した注釈・マーカーの削除は `tip.remove()` で行います。
+対話可能なMatplotlibバックエンドが必要です（静止画像のinline表示では動作しません）。

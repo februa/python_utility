@@ -13,3 +13,6 @@ dependencies = ["numpy>=1.23"]
 [tool.setuptools.packages.find]
 where = ["src"]
 
+
+[project.optional-dependencies]
+plot = ["matplotlib>=3.8"]
