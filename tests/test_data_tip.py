@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 from matplotlib.backend_bases import MouseEvent
 from mpl_toolkits.mplot3d import proj3d
 
-from utils import DataTip
+from utils.plot import DataTip
 
 
 @pytest.fixture

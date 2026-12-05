@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from utils import Buffer
+from utils.buffer import Buffer
 
 
 class TestBuffer(unittest.TestCase):

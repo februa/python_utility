@@ -4,9 +4,9 @@ from unittest.mock import patch
 
 import numpy as np
 
-from utils import (ArrayGeometry, InputSignals, SignalGenerator, uncorr_noise,
-                   isotropic_noise, broadband)
-from utils.signal_generator import _band_kernel
+from utils.geometry import ArrayGeometry
+from utils.signal import InputSignals, SignalGenerator, uncorr_noise, isotropic_noise, broadband
+from utils.signal.signal_generator import _band_kernel
 
 
 class TestUncorrNoiseGeneration(unittest.TestCase):

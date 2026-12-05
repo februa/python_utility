@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 from numpy.testing import assert_allclose
 
-from utils.beam_grid import BeamGrid, GridScale
+from utils.grid import BeamGrid, GridScale
 
 
 class BeamGridTests(unittest.TestCase):

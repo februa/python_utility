@@ -4,8 +4,9 @@ from unittest.mock import patch
 
 import numpy as np
 
-from utils import ArrayGeometry, InputSignals, SignalGenerator, broadband, isotropic_noise
-from utils.signal_generator import BroadBandGenerator
+from utils.geometry import ArrayGeometry
+from utils.signal import InputSignals, SignalGenerator, broadband, isotropic_noise
+from utils.signal.signal_generator import BroadBandGenerator
 
 
 class TestSharedFFT(unittest.TestCase):

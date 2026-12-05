@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from utils import ArrayGeometry
+from utils.geometry import ArrayGeometry
 
 
 class TestArrayGeometry(unittest.TestCase):

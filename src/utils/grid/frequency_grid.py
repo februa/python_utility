@@ -181,7 +181,7 @@ class FrequencyGrid:
         domain='half' は rfft、'full' は FFT の添字範囲。
         範囲外の周波数は端へ丸めず無視し、折り返しや負周波数側の追加はしない。
         """
-        from .input_signals import (
+        from ..signal.input_signals import (
             InputSignals, Signal, NarrowBandSignal, BroadBandSignal, _finite,
         )
 

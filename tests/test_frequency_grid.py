@@ -5,7 +5,7 @@ from dataclasses import FrozenInstanceError
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 
-from utils import FrequencyGrid
+from utils.grid import FrequencyGrid
 
 
 class FrequencyGridTests(unittest.TestCase):
@@ -103,7 +103,7 @@ class FrequencyGridTests(unittest.TestCase):
                 g.get_slice(start, **kwargs)
 
     def test_signal_bins_mixed_time_varying_and_processing(self):
-        from utils import InputSignals, narrowband, broadband, linear, isotropic_noise
+        from utils.signal import InputSignals, narrowband, broadband, linear, isotropic_noise
         g = FrequencyGrid(100, 10)
         inputs = InputSignals(
             [narrowband(linear(10, 10), SL=0), broadband(29, 41, SL=0)],
@@ -120,7 +120,7 @@ class FrequencyGridTests(unittest.TestCase):
         assert_allclose(output[..., bins], spectrum[..., bins])
 
     def test_signal_bins_domains_and_empty_bands(self):
-        from utils import narrowband, broadband
+        from utils.signal import narrowband, broadband
         g = FrequencyGrid(100, 10)
         signals = [narrowband(f, SL=0) for f in (0, 50, 60, 100, 110)]
         assert_array_equal(g.signal_bins(signals, n=1), [0, 1, 4, 5])
@@ -149,7 +149,7 @@ class FrequencyGridTests(unittest.TestCase):
         self.assertEqual(list(g.bin_indices(g.get_slice(30, n=1))), [2, 3, 4])
 
     def test_bin_indices_arrays_and_validation(self):
-        from utils import narrowband
+        from utils.signal import narrowband
         g = FrequencyGrid(100, 10)
         bins = g.signal_bins([narrowband(20, SL=0), narrowband(40, SL=0)])
         self.assertEqual(list(g.bin_indices(bins)), [2, 4])

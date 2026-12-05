@@ -16,3 +16,4 @@ where = ["src"]
 
 [project.optional-dependencies]
 plot = ["matplotlib>=3.8"]
+secret = ["cryptography>=43"]

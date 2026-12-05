@@ -1,7 +1,14 @@
 import unittest
 import numpy as np
-from utils import (InputSignals, broadband, db_to_voltage, isotropic_noise,
-                   linear, narrowband, sinusoidal)
+from utils.signal import (
+    InputSignals,
+    broadband,
+    db_to_voltage,
+    isotropic_noise,
+    linear,
+    narrowband,
+    sinusoidal,
+)
 
 
 class FactoryTests(unittest.TestCase):
@@ -46,7 +53,7 @@ class FactoryTests(unittest.TestCase):
                 build()
 
     def test_uncorrelated_noise_management_and_psd(self):
-        from utils import UncorrNoise, uncorr_noise
+        from utils.signal import UncorrNoise, uncorr_noise
         noise = uncorr_noise(10, 30, NL=linear(0, 20), spectrum=lambda f: f,
                              db_to_v=db_to_voltage(1))
         inputs = InputSignals(noises=[noise, isotropic_noise(10, 30, NL=0)],

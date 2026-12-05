@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import numpy as np
 
-from .array_geometry import ArrayGeometry
-from .buffer import _integer
+from ..geometry.array_geometry import ArrayGeometry
+from ..buffer.buffer import _integer
 from .input_signals import (InputSignals, NarrowBandSignal, BroadBandSignal,
                             IsotropicNoise, UncorrNoise, _finite, _band_psd)
-from .history import HistoryBuffer
+from ..buffer.history import HistoryBuffer
 
 
 def _positive_int(value, name):

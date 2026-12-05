@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from utils import HistoryBuffer
+from utils.buffer import HistoryBuffer
 
 
 class TestHistoryBuffer(unittest.TestCase):

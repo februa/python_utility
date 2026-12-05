@@ -3,8 +3,17 @@ import unittest
 
 import numpy as np
 
-from utils import (ArrayGeometry, InputSignals, SignalGenerator, Signal, Noise,
-                   BandPassSpec, narrowband, broadband, isotropic_noise)
+from utils.geometry import ArrayGeometry
+from utils.signal import (
+    InputSignals,
+    SignalGenerator,
+    Signal,
+    Noise,
+    BandPassSpec,
+    narrowband,
+    broadband,
+    isotropic_noise,
+)
 
 
 def inputs(signals=(), noises=()):

@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from utils import OverlapSaveFilter
+from utils.filter import OverlapSaveFilter
 
 
 class TestOverlapSaveFilter(unittest.TestCase):

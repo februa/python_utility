@@ -3,8 +3,8 @@ import unittest
 import numpy as np
 from numpy.testing import assert_allclose
 
-from utils import beam_directions
-from utils.beam_grid import BeamGrid, GridScale
+from utils.grid import beam_directions
+from utils.grid import BeamGrid, GridScale
 
 
 class BeamDirectionsTests(unittest.TestCase):

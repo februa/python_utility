@@ -1,7 +1,12 @@
 import unittest
 import numpy as np
-from utils import (BandPassSpec, BroadBandSignal, InputSignals, IsotropicNoise,
-                   NarrowBandSignal)
+from utils.signal import (
+    BandPassSpec,
+    BroadBandSignal,
+    InputSignals,
+    IsotropicNoise,
+    NarrowBandSignal,
+)
 
 
 class InputSignalsTests(unittest.TestCase):

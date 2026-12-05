@@ -4,8 +4,8 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import ArrayLike
 
-from .buffer import _integer
-from .history import HistoryBuffer
+from ..buffer.buffer import _integer
+from ..buffer.history import HistoryBuffer
 
 
 class OverlapSaveFilter:

@@ -5,24 +5,81 @@ Python 3.10 以上に対応し、NumPy を使用します。
 
 ## 構成
 
-```text
-utils/
-├── pyproject.toml
-├── README.md
-├── src/
-│   └── utils/
-│       ├── __init__.py
-│       ├── beam_grid.py
-│       ├── buffer.py
-│       └── history.py
-└── tests/
-    ├── test_beam_grid.py
-    ├── test_buffer.py
-    └── test_history.py
+公開 API は `from utils.<名前空間> import <機能>` の形式で利用します。
+
+| 名前空間 | 主な機能 |
+|---|---|
+| `utils.buffer` | `Buffer`、`HistoryBuffer` |
+| `utils.grid` | `BeamGrid`、`GridScale`、`FrequencyGrid`、`beam_directions` |
+| `utils.geometry` | `ArrayGeometry` |
+| `utils.filter` | `OverlapSaveFilter` |
+| `utils.signal` | 信号・雑音の設定、ファクトリ関数、`SignalGenerator` |
+| `utils.plot` | `DataTip` |
+| `utils.secret` | AES-256-GCM の `NumericStore` |
+
+実装は `src/utils/<名前空間>/` に配置しています。
+配布名は `signal-processing-utils`、Python の import 名は `utils` です。
+新しい機能は用途に合う名前空間へ追加します。
+
+### 数値定義の暗号化（NumericStore）
+
+生成側・読み出し側の両方で追加依存をインストールします。
+
+```bash
+python -m pip install -e '.[secret]'
 ```
 
-配布名は `signal-processing-utils`、Python の import 名は `utils` です。
-新しい機能は用途ごとのモジュールとして `src/utils/` に追加します。
+生成側では、暗号化データと自動生成した鍵を別ファイルに出力します。
+例の数値はダミーです。実際の数値を含むスクリプトと鍵はリポジトリ外で管理してください。
+
+```python
+from utils.secret import NumericStore
+
+NumericStore.create(
+    {"Y11": 123, "P33": 0.125},
+    data_path="constants.enc",
+    key_path="constants.key",
+)
+```
+
+別プロジェクトの読み出し用スクリプトでは次のように使います。
+
+```python
+from utils.secret import NumericStore
+
+store = NumericStore(data_path="constants.enc", key_path="constants.key")
+y = store.get("Y11")
+p = store.get("P33")
+```
+
+- 方式は AES-256-GCM 固定。生成ごとに32バイトの鍵と12バイトの nonce をランダム生成します。
+- `.enc` は `NumericStore\0` + バージョン1（1バイト）+ `AES-256-GCM\0` のヘッダー、
+  nonce、暗号文、16バイト認証タグの順です。ヘッダーも認証対象です。
+- `.key` は `NumericStore-key-v1:` + URL-safe Base64 の鍵 + LF の ASCII テキストです。
+  鍵は `.enc` に含めません。鍵ファイル自体は暗号化していないため別途保管・受け渡しします。
+- 対応表全体を JSON / UTF-8 に変換して暗号化します。平文はメモリ内だけで扱います。
+  `Y11` などのキーも暗号化されます。ファイル形式は OS の文字コードに依存しません。
+- キーは `[A-Z]+[0-9]+`、値は Python の `int` または有限の `float`。
+  型と値を維持します。`bool`、配列、NaN、無限大は受け付けません。
+- 未登録キーは `KeyError`、不正な形式・鍵の不一致・改ざんは `ValueError`、
+  ファイルがない場合は `FileNotFoundError` です。認証が成功するまで値は返しません。
+- 既存ファイルは上書きしません。親ディレクトリは事前に作成してください。
+  POSIX では両ファイルを所有者だけが読み書きできる権限（0600）で作成します。
+  Windows のアクセス制限は保存先の ACL で管理してください。
+- 通常の書き込み失敗では新規ファイルを削除しますが、2ファイルの保存はクラッシュ時に
+  一括で完了する保証はありません。正常終了した組を利用してください。
+- 更新時は新しいパスに生成してデータと鍵を組で切り替え、`NumericStore` を作り直します。
+  読み出し時に全体をメモリに復号するため、実行中のプロセスから値を隠すものではありません。
+
+テストでは鍵の欠落、ランダムな誤った鍵、各バイトの改ざん、切り詰め・追記が
+拒否されることを確認しています。これは暗号の解読不可能性の数学的証明ではありません。
+
+### 旧 import からの移行
+
+トップレベルの再エクスポートと旧モジュールパスは廃止しました。
+例えば `from utils import Buffer` は `from utils.buffer import Buffer` に、
+`from utils.beam_grid import BeamGrid` は `from utils.grid import BeamGrid` に変更してください。
+信号の設定と波形生成はどちらも `utils.signal` にまとめています。
 
 ## 他プロジェクトからの利用
 
@@ -38,7 +95,7 @@ python -m pip install -e /Users/leberac/Documents/projects/my_repo/utils
 
 ```python
 import numpy as np
-from utils.beam_grid import BeamGrid, GridScale
+from utils.grid import BeamGrid, GridScale
 
 grid = BeamGrid.from_range(
     start=-np.pi / 2,
@@ -51,12 +108,12 @@ print(np.rad2deg(grid.angles))
 
 `BeamGrid` は ANGLE / SIN / COS スケールの角度格子を扱います。
 角度の単位はラジアンです。`from_array()` で指定角度の格子も作成できます。
-詳しい利用例は `python -m utils.beam_grid` で実行できます。
+詳しい利用例は `python -m utils.grid.beam_grid` で実行できます。
 
 ### 2D格子の方向ベクトルと虚ビーム
 
 ```python
-from utils import beam_directions
+from utils.grid import beam_directions
 
 az = BeamGrid.from_range(0, np.pi, 9, GridScale.COS)
 el = BeamGrid.from_array(np.deg2rad([-15, 0, 15]))
@@ -88,8 +145,8 @@ SIN なら `[-π/2+kπ, π/2+kπ]`（k は整数）の一つに収めます。
 
 ```python
 import numpy as np
-from utils import beam_directions
-from utils.beam_grid import BeamGrid, GridScale
+from utils.grid import beam_directions
+from utils.grid import BeamGrid, GridScale
 
 az_grid = BeamGrid.from_range(0, np.pi, 9, GridScale.COS)
 el_grid = BeamGrid.from_array(np.deg2rad([-15, 0, 15]))
@@ -142,7 +199,7 @@ python -m unittest discover -s tests -v
 依存は NumPy のみで、時間軸や特定の信号処理方式を前提にしません。
 
 ```python
-from utils import Buffer  # from utils.buffer import Buffer も可
+from utils.buffer import Buffer
 
 buffer = Buffer(frame_size=4, hop_size=2, axis=-1)
 assert buffer.push([0, 1, 2]) == []
@@ -179,7 +236,7 @@ tail = buffer.flush()  # [array([4, 5, 0, 0])]
 
 ```python
 import numpy as np
-from utils import HistoryBuffer
+from utils.buffer import HistoryBuffer
 
 h = np.array([0.25, 0.5, 0.25])
 history = HistoryBuffer(history_size=len(h) - 1)
@@ -218,8 +275,13 @@ np.testing.assert_allclose(
 設計・適用、アレイへの伝搬処理は含みません。
 
 ```python
-from utils import (InputSignals, NarrowBandSignal, BroadBandSignal,
-                   IsotropicNoise, BandPassSpec)
+from utils.signal import (
+    InputSignals,
+    NarrowBandSignal,
+    BroadBandSignal,
+    IsotropicNoise,
+    BandPassSpec,
+)
 
 inputs = InputSignals(
     signals=[
@@ -282,7 +344,7 @@ noise_psd = inputs.noise_psd("0", edges=[0, 500, 1000, 2000], t=2.0)
 素子ごとに独立な雑音を意味するものではありません。
 
 ```python
-from utils import InputSignals, isotropic_noise, db_to_voltage
+from utils.signal import InputSignals, isotropic_noise, db_to_voltage
 
 fs = 8000.0
 inputs = InputSignals(
@@ -316,7 +378,7 @@ RMS 電圧を `V` とすると、総パワーは `V**2`、帯域内の片側 PSD
 同じ雑音を素子間で遅延させて使い回すモデルではありません。
 
 ```python
-from utils import InputSignals, uncorr_noise, isotropic_noise, db_to_voltage
+from utils.signal import InputSignals, uncorr_noise, isotropic_noise, db_to_voltage
 
 inputs = InputSignals(
     noises=[
@@ -341,7 +403,8 @@ psd = inputs.noise_psd("0", edges=[0, 500, 1000, 2000])
 `SignalGenerator` で波形生成にも対応しています。
 
 ```python
-from utils import SignalGenerator, ArrayGeometry
+from utils.signal import SignalGenerator
+from utils.geometry import ArrayGeometry
 
 array = ArrayGeometry([[0, 0, 0], [0.1, 0, 0]])
 generator = SignalGenerator(inputs, fs=8000, array=array, speed=1500, seed=42)
@@ -369,8 +432,15 @@ x = generator.generate(4096)  # (2, 4096)
 単位は既存クラスと同じ（Hz、rad、秒、dB）です。
 
 ```python
-from utils import (InputSignals, narrowband, broadband, isotropic_noise,
-                   linear, sinusoidal, db_to_voltage)
+from utils.signal import (
+    InputSignals,
+    narrowband,
+    broadband,
+    isotropic_noise,
+    linear,
+    sinusoidal,
+    db_to_voltage,
+)
 
 inputs = InputSignals(
     signals=[
@@ -406,7 +476,7 @@ NumPy のみを使用し、固定の一次元 FIR を各チャンネルに独立
 
 ```python
 import numpy as np
-from utils import OverlapSaveFilter
+from utils.filter import OverlapSaveFilter
 
 h = np.array([0.25, 0.5, 0.25])
 filt = OverlapSaveFilter(h, fft_size=8, axis=-1)
@@ -449,7 +519,7 @@ M−1 点のゼロを入力してください。フィルタ設計、係数の�
 座標はコピーして保持し、原点や重心への自動移動は行いません。
 
 ```python
-from utils import ArrayGeometry
+from utils.geometry import ArrayGeometry
 
 array = ArrayGeometry([[0, 0, 0], [0.5, 0, 0], [1.0, 0, 0]])
 assert array.n_channels == 3
@@ -481,8 +551,15 @@ tau = array.delays(az=0, el=0, speed=1500)
 出力は常に実数 float64 の `(n_channels, n_samples)` です。
 
 ```python
-from utils import (InputSignals, SignalGenerator, ArrayGeometry,
-                   narrowband, broadband, isotropic_noise, db_to_voltage)
+from utils.signal import (
+    InputSignals,
+    SignalGenerator,
+    narrowband,
+    broadband,
+    isotropic_noise,
+    db_to_voltage,
+)
+from utils.geometry import ArrayGeometry
 
 inputs = InputSignals(
     signals=[narrowband(1000, SL=0), broadband(500, 2000, SL=-10)],
@@ -597,7 +674,7 @@ FFT 長・加算順序が変わるため、最適化前との差は浮動小数�
 設定とビン数は読み取り専用、`frequencies` と `indices` は独立した配列です。
 
 ```python
-from utils import FrequencyGrid
+from utils.grid import FrequencyGrid
 
 freq = FrequencyGrid(fs=8000, dF=10)
 print(freq.fs, freq.dF, freq.nfft, freq.nbin)  # 8000, 10, 800, 801
@@ -679,7 +756,8 @@ freq.nbin_half  # nfft // 2 + 1（同じ設定なら 401）
 
 ```python
 import numpy as np
-from utils import FrequencyGrid, InputSignals, narrowband, broadband, linear
+from utils.grid import FrequencyGrid
+from utils.signal import InputSignals, narrowband, broadband, linear
 
 freq = FrequencyGrid(fs=8000, dF=10)
 inputs = InputSignals(signals=[
@@ -755,7 +833,7 @@ for k in freq.bin_indices(slice(None), domain="full"):
 
 ```python
 import matplotlib.pyplot as plt
-from utils import DataTip
+from utils.plot import DataTip
 
 fig, ax = plt.subplots()
 ax.plot([0, 1, 2], [1, 4, 2], label="signal")
