@@ -11,7 +11,7 @@ Python 3.10 以上に対応し、NumPy を使用します。
 |---|---|
 | `utils.buffer` | `Buffer`、`HistoryBuffer` |
 | `utils.grid` | `BeamGrid`、`GridScale`、`FrequencyGrid`、`beam_directions` |
-| `utils.geometry` | `ArrayGeometry` |
+| `utils.geometry` | `ArrayGeometry`, `arrays` |
 | `utils.filter` | `OverlapSaveFilter` |
 | `utils.signal` | 信号・雑音の設定、ファクトリ関数、`SignalGenerator` |
 | `utils.plot` | `DataTip` |
@@ -558,6 +558,55 @@ tau = array.delays(az=0, el=0, speed=1500)
 正の有限値を呼び出し時に指定します。遅延は波形に適用する補償量ではなく、
 物理的な相対到達時間です。近距離音源、波形への遅延適用、ステアリングベクトル、
 素子ごとの感度・指向性は扱いません。
+
+### 代表的なアレイ配置の生成
+
+`ArrayGeometry` は座標の保持と幾何計算を行う軽いラッパーです。
+配置の生成は独立した `utils.geometry.arrays` に分離しており、各関数は
+`(素子数, 3)` の float64 座標配列を返します。距離は m、角度は rad です。
+
+```python
+import numpy as np
+from utils.geometry import ArrayGeometry, arrays
+
+# 正横を +z、エンドファイアを +x に向けたライン
+positions = arrays.linear(16, spacing=0.05,
+                          broadside=(0, 0, 1), endfire=(1, 0, 0))
+array = ArrayGeometry(positions)
+
+plane = arrays.planar(nx=8, ny=4, dx=0.05, dy=0.08,
+                      broadside=(0, 0, 1), endfire=(1, 0, 0))
+curved = arrays.arc(16, radius=1.0, angle_span=np.pi / 2)
+circle = arrays.circular(16, radius=0.5)
+cylinder = arrays.cylindrical(n_around=16, n_layers=4, radius=0.5, dz=0.1)
+sparse = arrays.sparse(positions, [0, 1, 4, 8, 15])
+
+rng = np.random.default_rng(42)
+random_sparse = arrays.sparse(plane, np.sort(rng.choice(len(plane), 12, replace=False)))
+```
+
+生成関数共通のキーワード引数 `broadside` と `endfire` は xyz 空間の方向ベクトルです。
+既定値はそれぞれ `(1, 0, 0)` と `(0, 1, 0)`。長さは内部で正規化します。
+ゼロ・非有限値・非直交の組は拒否します。第3方向は `cross(broadside, endfire)` です。
+両方を指定することで配置の向きと回転を決められます。
+
+| 関数 | 配置とチャネル順 |
+| --- | --- |
+| `linear(n_channels, spacing)` | `endfire` 方向のライン。負側から正側へ。`broadside` はラインに直交する正横方向を選ぶ。 |
+| `planar(nx, ny, dx, dy)` | `broadside` を法線とする矩形。nx/dx は `endfire` 方向、ny/dy は第3方向。nx 側が先に増える。 |
+| `arc(n_channels, radius, angle_span, angle_center=0)` | `broadside` / `endfire` 平面の円弧。角度0の半径方向が `broadside`、接線方向が `endfire`。両端を含み、角度順に並ぶ。 |
+| `circular(n_channels, radius, start_angle=0)` | 同じ平面の円周。角度0は `broadside`、正方向は `endfire`。終端を重複させない。 |
+| `cylindrical(n_around, n_layers, radius, dz, start_angle=0)` | 第3方向を軸とする円筒側面。軸の負側から正側へ、層内では円形と同じ角度順。 |
+| `sparse(positions, indices)` | 指定順に素子を抽出。非負の整数インデックスを重複なしで指定。座標の再中心化はしない。 |
+
+円弧では `angle_center=0` のとき中央素子位置の半径・接線が指定した2方向に一致します。
+円形・円筒の `broadside` / `endfire` は角度0の配置基準であり、
+アレイ全体の一意の正横・エンドファイアやビームの指向性を意味しません。
+
+`center=(0, 0, 0)` はラインと平面では重心、円弧と円形では曲率中心、
+円筒では軸上の高さの中央を指定します。
+素子数は正の整数、間隔・半径は正の有限値です（1素子の場合も同様）。
+円弧は `0 < angle_span < 2π`。1素子なら中心角に配置し、全周には `circular()` を使います。
 
 ## SignalGenerator：信号・雑音の連続生成
 
