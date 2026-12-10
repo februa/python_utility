@@ -15,7 +15,7 @@ class FrequencyGrid:
 
     nfft は FFT 長、nbin は端点を含む格子点数（nfft+1）。
     fs のビンは FFT の DC と同じ周期位置なので、FFT 配列には
-    full_slice を使う。周波数の単位は Hz。
+    frequencies_full_slice を使う。周波数の単位は Hz。
     """
 
     fs: float
@@ -64,12 +64,12 @@ class FrequencyGrid:
 
     @property
     def nbin_full(self) -> int:
-        """full のビン数（fs 端点を除く）。"""
+        """frequencies_full のビン数（fs 端点を除く）。"""
         return self.nfft
 
     @property
     def nbin_half(self) -> int:
-        """half のビン数。偶数 FFT 長ではナイキストビンを含む。"""
+        """frequencies_half のビン数。偶数 FFT 長ではナイキストビンを含む。"""
         return self.nfft // 2 + 1
 
     @property
@@ -91,29 +91,24 @@ class FrequencyGrid:
         return self.nbin
 
     @property
-    def full_slice(self) -> slice:
+    def frequencies_full_slice(self) -> slice:
         """0 <= f < fs。通常の FFT 配列と同じ nfft 点。"""
         return slice(0, self.nfft)
 
     @property
-    def half_slice(self) -> slice:
+    def frequencies_half_slice(self) -> slice:
         """0 <= f <= fs/2。奇数 FFT 長では fs/2 未満まで。"""
         return slice(0, self.nfft // 2 + 1)
 
     @property
-    def fft_slice(self) -> slice:
-        """互換 API。full_slice と同じ。"""
-        return self.full_slice
-
-    @property
-    def full(self) -> NDArray[np.float64]:
+    def frequencies_full(self) -> NDArray[np.float64]:
         """0 <= f < fs の周波数配列 [Hz]。nfft 点。"""
-        return self[self.full_slice]
+        return self[self.frequencies_full_slice]
 
     @property
-    def half(self) -> NDArray[np.float64]:
+    def frequencies_half(self) -> NDArray[np.float64]:
         """0 <= f <= fs/2 の周波数配列 [Hz]。rfft の周波数軸。"""
-        return self[self.half_slice]
+        return self[self.frequencies_half_slice]
 
     def nearest_index(self, frequency: float) -> int:
         """最近傍ビン。同距離なら高周波側、範囲外なら端点を返す。"""
@@ -122,14 +117,6 @@ class FrequencyGrid:
             raise ValueError("frequency must be finite")
         frequency = min(self.fs, max(0.0, frequency))
         return min(self.nfft, int(math.floor(frequency / self.dF + 0.5)))
-
-    def nearest_slice(self, frequency: float) -> slice:
-        """互換 API。get_slice(frequency, n=0) と同じ。"""
-        return self.get_slice(frequency, n=0)
-
-    def around_slice(self, frequency: float, n: int) -> slice:
-        """互換 API。get_slice(frequency, n=n) と同じ。"""
-        return self.get_slice(frequency, n=n)
 
     def get_slice(
         self, start: ArrayLike, stop: float | None = None, *, n: int | None = None,
@@ -239,19 +226,17 @@ class FrequencyGrid:
         return np.concatenate([np.arange(lo, hi, dtype=np.int64) for lo, hi in merged])
 
 
-    def bin_indices(self, selection: slice | ArrayLike, *,
-                  domain: str = "half") -> range | NDArray[np.int64]:
+    def bin_indices(self, selection: slice | ArrayLike) -> range | NDArray[np.int64]:
         """slice または1次元整数配列から再利用可能なビン番号列を返す。
 
-        half は rfft、full は FFT の添字範囲。slice は Python の規則で
+        fs端点を含む格子全体（nbin点）を基準とする。slice は Python の規則で
         範囲を切り詰め、逆順も許容する。配列は順序・重複を保持し、範囲外は
-        IndexError。負の添字は選択 domain の末尾から数える。
+        IndexError。負の添字は格子の末尾から数える。
+        FFTにはfrequencies_full_slice、rfftにはfrequencies_half_sliceを指定する。
         slice は range、配列は独立した int64 配列を返す。
         どちらも繰り返し反復できる。入力検証は呼び出し時に行う。
         """
-        if domain not in ("half", "full"):
-            raise ValueError("domain must be 'half' or 'full'")
-        count = self.nbin_half if domain == "half" else self.nbin_full
+        count = self.nbin
         if isinstance(selection, slice):
             return range(*selection.indices(count))
         values = np.asarray(selection)
@@ -264,7 +249,7 @@ class FrequencyGrid:
             raise TypeError("selection must contain integer bin indices")
         if np.any(values >= count) or (np.issubdtype(values.dtype, np.signedinteger)
                                        and np.any(values < -count)):
-            raise IndexError("bin index out of range for selected domain")
+            raise IndexError("bin index out of range")
         indices = values.astype(np.int64, copy=True)
         indices[indices < 0] += count
         return indices

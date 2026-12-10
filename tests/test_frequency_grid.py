@@ -14,27 +14,27 @@ class FrequencyGridTests(unittest.TestCase):
             g = FrequencyGrid(8000, 8000 / n)
             self.assertEqual((g.nfft, g.nbin), (n, n + 1))
             assert_array_equal(g.indices, np.arange(n + 1))
-            assert_allclose(g.frequencies[g.half_slice], np.fft.rfftfreq(n, 1 / g.fs))
-            assert_allclose(g.frequencies[g.fft_slice], np.arange(n) * g.dF)
-            assert_allclose(g.full, np.arange(n) * g.dF)
-            self.assertEqual(len(g.full), g.nfft)
-            self.assertLess(g.full[-1], g.fs)
-            assert_array_equal(g.full, g[g.full_slice])
-            assert_allclose(g.half, np.fft.rfftfreq(n, 1 / g.fs))
+            assert_allclose(g.frequencies[g.frequencies_half_slice], np.fft.rfftfreq(n, 1 / g.fs))
+            assert_allclose(g.frequencies[g.frequencies_full_slice], np.arange(n) * g.dF)
+            assert_allclose(g.frequencies_full, np.arange(n) * g.dF)
+            self.assertEqual(len(g.frequencies_full), g.nfft)
+            self.assertLess(g.frequencies_full[-1], g.fs)
+            assert_array_equal(g.frequencies_full, g[g.frequencies_full_slice])
+            assert_allclose(g.frequencies_half, np.fft.rfftfreq(n, 1 / g.fs))
             self.assertFalse(hasattr(g, "fft"))
             self.assertEqual(g.get_slice(0, g.fs), slice(0, g.nbin))
-            self.assertEqual(g.get_slice(0, g.fs / 2), g.half_slice)
+            self.assertEqual(g.get_slice(0, g.fs / 2), g.frequencies_half_slice)
 
     def test_nearest_and_neighborhood(self):
         g = FrequencyGrid(100, 10)
         for f, i in [(-100, 0), (0, 0), (14.9, 1), (15, 2), (100, 10), (200, 10)]:
             self.assertEqual(g.nearest_index(f), i)
-            self.assertEqual(g.nearest_slice(f), slice(i, i + 1))
-            self.assertEqual(g.around_slice(f, 0), g.nearest_slice(f))
-        self.assertEqual(g.around_slice(50, 2), slice(3, 8))
-        self.assertEqual(g.around_slice(0, 2), slice(0, 3))
-        self.assertEqual(g.around_slice(100, 2), slice(8, 11))
-        self.assertEqual(g.around_slice(50, 100), slice(0, g.nbin))
+            self.assertEqual(g.get_slice(f), slice(i, i + 1))
+            self.assertEqual(g.get_slice(f, n=0), g.get_slice(f))
+        self.assertEqual(g.get_slice(50, n=2), slice(3, 8))
+        self.assertEqual(g.get_slice(0, n=2), slice(0, 3))
+        self.assertEqual(g.get_slice(100, n=2), slice(8, 11))
+        self.assertEqual(g.get_slice(50, n=100), slice(0, g.nbin))
 
     def test_ranges_and_float_endpoints(self):
         g = FrequencyGrid(1, 0.1)
@@ -53,12 +53,12 @@ class FrequencyGridTests(unittest.TestCase):
         g = FrequencyGrid(100, 10)
         for value in (np.nan, np.inf, -np.inf):
             with self.assertRaises(ValueError):
-                g.nearest_slice(value)
+                g.get_slice(value)
             with self.assertRaises(ValueError):
                 g.get_slice(0, value)
         for n in (-1, 1.5, True):
             with self.assertRaises(ValueError):
-                g.around_slice(50, n)
+                g.get_slice(50, n=n)
         with self.assertRaises(ValueError):
             g.get_slice(20, 10)
 
@@ -137,16 +137,20 @@ class FrequencyGridTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             g.signal_bins([object()])
 
-    def test_bin_indices_slices_and_domains(self):
+    def test_bin_indices_slices(self):
         g = FrequencyGrid(100, 10)
-        for domain, count in [('half', 6), ('full', 10)]:
-            for selection in (slice(None), slice(3, 20), slice(None, None, -1),
-                              slice(-4, -1, 2), slice(4, 2)):
-                indices = g.bin_indices(selection, domain=domain)
-                self.assertIsInstance(indices, range)
-                self.assertEqual(list(indices), list(range(count))[selection])
-                self.assertEqual(list(indices), list(range(count))[selection])
+        for selection in (slice(None), slice(3, 20), slice(None, None, -1),
+                          slice(-4, -1, 2), slice(4, 2)):
+            indices = g.bin_indices(selection)
+            self.assertIsInstance(indices, range)
+            self.assertEqual(list(indices), list(range(g.nbin))[selection])
+            self.assertEqual(list(indices), list(range(g.nbin))[selection])
+        self.assertEqual(list(g.bin_indices(g.frequencies_full_slice)), list(range(g.nfft)))
+        self.assertEqual(list(g.bin_indices(g.frequencies_half_slice)), list(range(g.nbin_half)))
         self.assertEqual(list(g.bin_indices(g.get_slice(30, n=1))), [2, 3, 4])
+        self.assertEqual(list(g.bin_indices(g.get_slice(80, 100))), [8, 9, 10])
+        self.assertEqual(list(g.bin_indices(g.get_slice([80, 100]))), [8, 10])
+        assert_array_equal(g[list(g.bin_indices(slice(None)))], g.frequencies)
 
     def test_bin_indices_arrays_and_validation(self):
         from utils.signal import narrowband
@@ -158,11 +162,11 @@ class FrequencyGridTests(unittest.TestCase):
         values[:] = 0
         self.assertIsInstance(indices, np.ndarray)
         self.assertEqual(indices.dtype, np.int64)
-        self.assertEqual(list(indices), [4, 5, 2, 2])
-        self.assertEqual(list(indices), [4, 5, 2, 2])
+        self.assertEqual(list(indices), [4, 10, 2, 2])
+        self.assertEqual(list(indices), [4, 10, 2, 2])
         self.assertEqual(list(g.bin_indices([])), [])
         self.assertEqual(list(g.bin_indices(np.array([5], dtype=np.uint64))), [5])
-        for values in ([6], [-7], np.array([2**64-1], dtype=np.uint64)):
+        for values in ([11], [-12], np.array([2**64-1], dtype=np.uint64)):
             with self.assertRaises(IndexError):
                 g.bin_indices(values)
         for values in ([1.0], [True]):
@@ -171,8 +175,6 @@ class FrequencyGridTests(unittest.TestCase):
         for values in (1, [[1]]):
             with self.assertRaises(ValueError):
                 g.bin_indices(values)
-        with self.assertRaises(ValueError):
-            g.bin_indices(slice(None), domain='invalid')
         with self.assertRaises(ValueError):
             g.bin_indices(slice(None, None, 0))
 
@@ -183,7 +185,7 @@ class FrequencyGridOverlapTests(unittest.TestCase):
             grid = FrequencyGrid(8000, 10, overlap=overlap)
             self.assertEqual(grid.hop_size, expected)
             self.assertEqual(grid.overlap, overlap)
-            assert_array_equal(grid.full, FrequencyGrid(8000, 10).full)
+            assert_array_equal(grid.frequencies_full, FrequencyGrid(8000, 10).frequencies_full)
         self.assertEqual(FrequencyGrid(8000, 10).hop_size, 800)
         self.assertEqual(FrequencyGrid(7, 1, overlap=0.5).hop_size, 4)
         self.assertEqual(FrequencyGrid(8, 1, overlap=0.99).hop_size, 1)

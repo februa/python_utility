@@ -10,7 +10,7 @@ Python 3.10 以上に対応し、NumPy を使用します。
 | 名前空間 | 主な機能 |
 |---|---|
 | `utils.buffer` | `Buffer`、`HistoryBuffer` |
-| `utils.grid` | `BeamGrid`、`GridScale`、`FrequencyGrid`、`beam_directions` |
+| `utils.grid` | `BeamGrid`、`BeamInterpolationGrid`、`GridScale`、`FrequencyGrid`、`BeamDirections` |
 | `utils.geometry` | `ArrayGeometry`, `arrays` |
 | `utils.filter` | `OverlapSaveFilter` |
 | `utils.signal` | 信号・雑音の設定、ファクトリ関数、`SignalGenerator` |
@@ -109,42 +109,135 @@ python -m pip install -e /Users/leberac/Documents/projects/my_repo/utils
 
 ```python
 import numpy as np
-from utils.grid import BeamGrid, GridScale
+from utils.grid import BeamGrid
 
 grid = BeamGrid.from_range(
     start=-np.pi / 2,
     stop=np.pi / 2,
     nbeam=5,
-    scale=GridScale.SIN,
+    scale="sin",
 )
 print(np.rad2deg(grid.angles))
 ```
 
 `BeamGrid` は ANGLE / SIN / COS スケールの角度格子を扱います。
+生成時の `scale` は `"angle"`（既定値）・`"sin"`・`"cos"` で指定します。
+内部の `grid.scale` は `GridScale` として保持します。`GridScale` の直接指定も可能です。
 角度の単位はラジアンです。`from_array()` で指定角度の格子も作成できます。
 詳しい利用例は `python -m utils.grid.beam_grid` で実行できます。
 
-### 2D格子の方向ベクトルと虚ビーム
+参照・選択APIは `FrequencyGrid` と同じ形式です。
 
 ```python
-from utils.grid import beam_directions
-
-az = BeamGrid.from_range(0, np.pi, 9, GridScale.COS)
-el = BeamGrid.from_array(np.deg2rad([-15, 0, 15]))
-directions = beam_directions(az, el, npad_az=2)
-assert directions.shape == (3, 13, 3)  # (el, az + 両端の虚ビーム, xyz)
-physical = directions[:, 2:2 + az.nbeam, :]
+len(grid)                            # ビーム数（grid.nbeam）
+grid.indices                         # 全ビーム番号の独立した配列
+grid[-1]                             # 最後の実ビームの角度
+grid.nearest_index(np.deg2rad(20))    # 角度差が最小のビーム番号
+selected = grid.get_slice(np.deg2rad([0, 30]), n=1)
+angles = grid[selected]               # 複数角度の最近傍と左右各1点
+band = grid.get_slice(*np.deg2rad([-30, 30]))
+for i in grid.beam_indices(selected):
+    angle = grid[i]
 ```
 
-各点の単位方向ベクトルは `(cos(el)*cos(az), cos(el)*sin(az), sin(el))`。
-`npad_az` は az の**片側あたり**の追加数で、既定値は0です。元の ANGLE／SIN／COS
-スケールの刻み幅で外挿し、el は延長しません。`from_array()` で作った az は
-`npad_az=0` の場合のみ使用できます。虚ビームの信号値や重みは生成しません。
+`get_slice(angle, n=0)` は最近傍と左右各 `n` 点の `slice` を返します。
+`n` は省略可能です。角度配列を渡すと、近傍の和集合を昇順・重複なしの
+整数配列で返します（空配列も可）。NumPy配列にこの整数配列を使うと、
+選択結果はコピーになります。`get_slice(start, stop)` は両端を含む角度区間内の
+既存点だけを選び、該当点がなければ空になります。`stop` と `n` は併用できません。
 
-この関数に渡す実ビームの az 範囲は、COS なら `[kπ, (k+1)π]`、
-SIN なら `[-π/2+kπ, π/2+kπ]`（k は整数）の一つに収めます。
-両端は含められますが、内部で折り返す範囲はパディング数によらずエラーです。
-虚ビームはその境界を越えて外挿できます。`BeamGrid` 自体は引き続き全周も表現できます。
+最近傍は SIN/COS スケールでも角度差で判定し、同距離なら大きい角度側を選びます。
+範囲外の角度は端点へ寄せ、近傍は格子の端で切り詰めます。周期的な折り返しは行いません。
+これらの参照・選択は `from_array()` の不等間隔格子でも利用できます。
+`grid[key]` は NumPy の添字規則に従い、負の添字は末尾基準です。
+一方、既存の `index_at()` / `angle_at()` は補間・外挿用であり、
+等間隔格子の `angle_at(-1)` は開始点の1点手前へ外挿します。
+
+`beam_indices(selection)` は繰り返し使える番号列を返します。
+`slice` からは `range`、1次元整数配列からは独立した `int64` 配列を返し、
+配列の順序・重複を保持します。負の番号は末尾基準で解決し、
+`slice` は範囲を切り詰めますが、整数配列の範囲外番号は `IndexError` になります。
+
+### 折り返しのない補間座標
+
+`BeamInterpolationGrid` は `BeamGrid` から補間専用の座標列を作ります。
+ANGLE は角度、SIN/COS は実際の sin/cos 値を使い、元のビーム順を保持して
+両端に `npad` 点ずつ等間隔で追加します。座標は降順の場合もあります。
+
+```python
+from utils.grid import BeamInterpolationGrid
+
+az = BeamGrid.from_range(0, np.pi, 5, scale="cos")
+interp = BeamInterpolationGrid(az, npad=1)
+print(interp.coordinates)  # [1.5, 1, 0.5, 0, -0.5, -1, -1.5]
+physical_coordinates = interp.coordinates[interp.physical_slice]
+evaluation_coordinates = interp.to_coordinate(np.deg2rad([30, 60, 90]))
+```
+
+基本の参照は BeamGrid と同じ形式です。`nbeam`・`len(interp)`・`indices` は
+外側の点を含む座標列全体を対象とし、`interp[key]` は座標を返します。
+`beam_indices(selection)` は slice から range、整数配列から独立した番号配列を
+返します。負の添字は列全体の末尾基準です。
+`coordinate_at(index)` と `index_at(coordinate)` は小数添字を含む相互変換で、
+範囲外へも外挿します。`interp[-1]` は最後の点ですが、`coordinate_at(-1)` は
+先頭の1点手前です。角度から座標への変換は `to_coordinate(angle)` を使います。
+
+SIN/COS の実ビームは単調な半周期内に限定します。評価角度も同じ半周期内で
+指定しますが、実ビーム範囲の外でも構いません。外側の補間座標は `[-1, 1]` を
+超えてよく、クリップや折り返しを行いません。`from_array()` の格子は
+刻み幅が未定義なので対象外です。1点の格子が半周期の境界上にある場合は、
+角度が増加する側の半周期を使います。
+
+補間座標は範囲外の値を保持します。`angles` は SIN/COS 座標を `[-1, 1]` へ
+クリップしてから元の半周期の枝へ戻した角度配列です。例えば COS の `0〜π` では
+`1` 超は `0`、`-1` 未満は `π` に対応し、`π〜2π` では元の枝の端点に対応します。
+`cos`・`sin` もクリップ後の角度から求めます。外側の信号値や補間方式は利用側で決めます。
+
+```python
+interp.angles              # 全点の角度（範囲外は半周期の端へクリップ）
+interp.angles_valid_slice  # クリップなしで角度へ変換できる点の範囲
+interp.angles_valid        # interp.angles[interp.angles_valid_slice]
+```
+
+`angles_valid_slice` は SIN/COS 座標の `[-1, 1]` 内の点を選び、端点の丸め誤差を
+`1e-12` まで許容します。元の実ビーム外でもこの範囲内なら含みます。
+ANGLE スケールでは全点が対象です。`physical_slice` は元の実ビームだけを表します。
+
+### 2D格子の方向余弦
+
+`BeamDirections` は方位角・仰角それぞれに `BeamGrid` または
+`BeamInterpolationGrid` を受け取り、その直積に対応する3次元の方向余弦を生成します。
+両方を補間格子にすることも、片方だけを補間格子にすることもできます。
+
+```python
+from utils.grid import BeamDirections, BeamGrid, BeamInterpolationGrid
+
+az = BeamGrid.from_range(0, np.pi, 9, scale="cos")
+el = BeamGrid.from_array(np.deg2rad([-15, 0, 15]))
+az_interp = BeamInterpolationGrid(az, npad=2)
+beams = BeamDirections(az_grid=az_interp, el_grid=el)
+
+directions = beams.directions
+assert directions.shape == (3, 13, 3)  # (el, az, xyz)
+physical = directions[:, az_interp.physical_slice, :]
+
+beams.cosaz  # (13,): 方位角の余弦
+beams.sinaz  # (13,): 方位角の正弦
+beams.cosel  # (3,): 仰角の余弦
+beams.sinel  # (3,): 仰角の正弦
+```
+
+最後の軸は `(x, y, z)` で、成分は
+`(cos(el)*cos(az), cos(el)*sin(az), sin(el))` です。
+az=0 は +x、az=π/2 は +y、el=π/2 は +z を向きます。
+`cosaz`・`sinaz` は方位角軸の1次元配列、`cosel`・`sinel` は仰角軸の1次元配列です。
+各プロパティは独立した配列を返すため、変更しても格子や後続の取得結果に影響しません。
+
+補間格子では外側の点も含むクリップ後の角度を使用し、同じ方向になる点も省略しません。
+元の補間座標列と方向配列の対応は保たれます。パディングは `BeamInterpolationGrid` で
+指定します。通常の `BeamGrid` は全周や不等間隔も扱え、方向余弦の生成自体には
+半周期制約を課しません。信号値やビームフォーミングの重みは生成しません。
+
 船首を +x、右舷を +y、下向きを +z とすれば、COS の `0→π` は右舷、
 `π→2π` は左舷を表し、方向ベクトルの y 成分で区別できます。
 
@@ -159,17 +252,17 @@ SIN なら `[-π/2+kπ, π/2+kπ]`（k は整数）の一つに収めます。
 
 ```python
 import numpy as np
-from utils.grid import beam_directions
-from utils.grid import BeamGrid, GridScale
+from utils.grid import BeamDirections, BeamInterpolationGrid
+from utils.grid import BeamGrid
 
-az_grid = BeamGrid.from_range(0, np.pi, 9, GridScale.COS)
+az_grid = BeamGrid.from_range(0, np.pi, 9, scale="cos")
 el_grid = BeamGrid.from_array(np.deg2rad([-15, 0, 15]))
 selected = az_grid.get_slice(*np.deg2rad([30, 120]))
 if selected.start == selected.stop:
     raise ValueError("指定範囲にビームがありません")
 
 az_sim = BeamGrid.from_array(az_grid.angles[selected])
-directions = beam_directions(az_sim, el_grid)
+directions = BeamDirections(az_sim, el_grid).directions
 ```
 
 `from_array()` はスケールを ANGLE、刻み幅を未定義にするため、
@@ -187,12 +280,13 @@ az_sim = BeamGrid(
     scale=az_grid.scale,
 )
 npad_az = 2
-directions = beam_directions(az_sim, el_grid, npad_az=npad_az)
-physical = directions[:, npad_az:npad_az + az_sim.nbeam, :]
+az_interp = BeamInterpolationGrid(az_sim, npad=npad_az)
+directions = BeamDirections(az_interp, el_grid).directions
+physical = directions[:, az_interp.physical_slice, :]
 ```
 
-生成されるのは選択範囲内の実ビームと、その両端の虚ビームです。
-虚ビームは選択範囲の外にも配置されます。COS／SIN の部分格子にも、
+補間座標は選択範囲の両端へ延長します。方向余弦は、その座標から
+クリップして得た角度に対応します。COS／SIN の補間用部分格子にも、
 前述の単調な半周期内に収める条件が適用されます。
 
 ## 開発・テスト
@@ -757,9 +851,8 @@ freq.nearest_index(1003)       # 100
 freq.get_slice(1003, n=0)       # slice(100, 101)
 freq.get_slice(1003, n=2)   # slice(98, 103): 中心＋左右各2ビン
 freq.get_slice(1003, 1050)     # slice(101, 106): 区間内のビンのみ
-freq.full_slice               # slice(0, 800): 0〜fs未満（nfft点）
-freq.half_slice               # slice(0, 401): 0〜fs/2（両端含む）
-freq.fft_slice                # slice(0, 800): 0〜fs（fsを除く）
+freq.frequencies_full_slice               # slice(0, 800): 0〜fs未満（nfft点）
+freq.frequencies_half_slice               # slice(0, 401): 0〜fs/2（両端含む）
 selected_hz = freq.frequencies[freq.get_slice(1000, 2000)]
 # spectrum = np.fft.fft(x, n=freq.nfft)
 # band = spectrum[..., freq.get_slice(1000, 2000)]
@@ -768,12 +861,12 @@ selected_hz = freq.frequencies[freq.get_slice(1000, 2000)]
 最近傍が同距離なら高周波側を選び、範囲外は最寄りの端点を選びます。
 周囲のスライスは端で切り詰め、反対側への折り返しはしません。
 範囲指定は両端を含み、該当ビンがない場合は空になります。
-奇数の `nfft` では fs/2 のビンは存在せず、`half_slice` はその直下までです。
+奇数の `nfft` では fs/2 のビンは存在せず、`frequencies_half_slice` はその直下までです。
 
 fs 端点は FFT の DC と同じ周期位置ですが、格子では別の点として保持します。
 通常の FFT 配列の長さは `nbin` ではなく `nfft` です。
 `full` は FFT 順序を 0〜fs 未満で表現した軸で、
-fs/2 より上は負周波数に相当します。`frequencies[half_slice]` は
+fs/2 より上は負周波数に相当します。`frequencies[frequencies_half_slice]` は
 `np.fft.rfft` の周波数軸に対応します。
 
 `get_slice(f)` は `get_slice(f, n=0)` と同じです。
@@ -790,7 +883,6 @@ selected_hz = freq.frequencies[selection]
 スカラー指定は `slice`、配列指定は整数配列を返します。
 配列による NumPy の選択結果はビューではなくコピーになります。
 `stop` による範囲指定と `n` の併用、配列と `stop` の併用はエラーです。
-`nearest_slice` と `around_slice` は互換用として残しています。
 
 `freq[...]` でビン番号から周波数 [Hz] を取得できます。
 整数、負の添字、スライス、整数配列、ブールマスクなど、NumPy と同じ添字を使えます。
@@ -801,22 +893,22 @@ freq[100]                            # 1000.0 Hz
 freq[-1]                             # 8000.0 Hz
 freq[98:103]                         # [980, 990, 1000, 1010, 1020] Hz
 freq[freq.get_slice([1003, 2000])]     # [1000, 2000] Hz
-freq[freq.half_slice]                 # 0〜fs/2 の周波数配列
+freq[freq.frequencies_half_slice]                 # 0〜fs/2 の周波数配列
 ```
 
-周波数配列が直接必要な場合は、`full`、`half` を使えます。
-それぞれ `freq[freq.full_slice]`、`freq[freq.half_slice]` と同じ値を返します。
+周波数配列が直接必要な場合は、`frequencies_full`、`frequencies_half` を使えます。
+それぞれ `freq[freq.frequencies_full_slice]`、`freq[freq.frequencies_half_slice]` と同じ値を返します。
 返された配列を変更しても設定には影響しません。
-`full` は fs 端点を除く nfft 点です。fs 端点も必要なら `freq.frequencies` または
-`freq[:]` を使います。`fft_slice` は `full_slice` の互換名として残しています。
+`frequencies_full` は fs 端点を除く nfft 点です。fs 端点も必要なら `freq.frequencies` または
+`freq[:]` を使います。
 
 ```python
-freq.full     # 0〜fs未満（nfft点）
-freq.half     # 0〜fs/2（rfftの周波数軸）
-# ax.plot(freq.half, abs(spectrum[..., freq.half_slice]))
+freq.frequencies_full     # 0〜fs未満（nfft点）
+freq.frequencies_half     # 0〜fs/2（rfftの周波数軸）
+# ax.plot(freq.frequencies_half, abs(spectrum[..., freq.frequencies_half_slice]))
 ```
 
-`nbin_full` は `len(freq.full)`、`nbin_half` は `len(freq.half)` に対応します。
+`nbin_full` は `len(freq.frequencies_full)`、`nbin_half` は `len(freq.frequencies_half)` に対応します。
 周波数配列を生成せずにビン数を取得できます。
 
 ```python
@@ -872,7 +964,7 @@ Y[..., bins] = selected
 
 ### 選択したビンを for 文で処理する
 
-`bin_indices(selection, domain="half")` は `slice` または1次元整数配列を受け取り、
+`bin_indices(selection)` は `slice` または1次元整数配列を受け取り、
 再利用可能なビン番号列を返します。`slice` には `range`、整数配列には独立した
 NumPy の int64 配列を返します。`slice` ではビン配列を作りません。
 
@@ -889,13 +981,15 @@ for k in freq.bin_indices(freq.signal_bins(inputs, t=2.0, n=1)):
     channel_values = X[..., k]
 
 # 通常の FFT の全ビンを反復
-for k in freq.bin_indices(slice(None), domain="full"):
+for k in freq.bin_indices(freq.frequencies_full_slice):
     frequency_hz = freq[k]
 ```
 
-既定の `half` は rfft の長さ、`full` は FFT の長さを使います。
+添字は fs 端点を含む格子全体（`nbin` 点）を基準に解釈します。
+FFT の全ビンには `freq.frequencies_full_slice`、rfft の全ビンには `freq.frequencies_half_slice` を渡します。
+`bin_indices()` に `domain` 引数はありません。`signal_bins()` の `domain` は維持しています。
 `slice` は Python と同じ規則で端を切り詰め、負の添字や逆順にも対応します。
-整数配列は順序・重複を保持し、負の添字は選択した domain の末尾から数えます。
+整数配列は順序・重複を保持し、負の添字は格子全体の末尾から数えます。
 配列の範囲外の添字は呼び出し時にエラーになります。配列は内部でコピーするため、
 呼び出し後に元の配列を変更しても反復対象は変わりません。
 返り値は変数に保持し、何度でも `for k in bins:` で反復できます。
