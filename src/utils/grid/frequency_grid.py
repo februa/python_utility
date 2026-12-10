@@ -20,6 +20,7 @@ class FrequencyGrid:
 
     fs: float
     dF: float
+    overlap: float = 0.0
     _nfft: int = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -28,6 +29,11 @@ class FrequencyGrid:
             raise ValueError("fs must be positive and finite")
         if not math.isfinite(df) or df <= 0:
             raise ValueError("dF must be positive and finite")
+        if isinstance(self.overlap, (bool, np.bool_)) or np.ndim(self.overlap) != 0:
+            raise ValueError("overlap must be a finite scalar in [0, 1)")
+        overlap = float(self.overlap)
+        if not math.isfinite(overlap) or not 0 <= overlap < 1:
+            raise ValueError("overlap must be a finite scalar in [0, 1)")
         ratio = fs / df
         if not math.isfinite(ratio):
             raise ValueError("fs/dF must be a finite integer")
@@ -37,10 +43,20 @@ class FrequencyGrid:
         object.__setattr__(self, "fs", fs)
         object.__setattr__(self, "dF", fs / nfft)
         object.__setattr__(self, "_nfft", nfft)
+        object.__setattr__(self, "overlap", overlap)
 
     @property
     def nfft(self) -> int:
         return self._nfft
+
+    @property
+    def hop_size(self) -> int:
+        """nfft * (1-overlap) を四捨五入したサンプル数（最小1）。
+
+        overlap は指定値を保持する。整数化により実際の重複率
+        1-hop_size/nfft が指定値と異なる場合がある。
+        """
+        return max(1, math.floor(self.nfft * (1 - self.overlap) + 0.5))
 
     @property
     def nbin(self) -> int:

@@ -175,3 +175,24 @@ class FrequencyGridTests(unittest.TestCase):
             g.bin_indices(slice(None), domain='invalid')
         with self.assertRaises(ValueError):
             g.bin_indices(slice(None, None, 0))
+
+
+class FrequencyGridOverlapTests(unittest.TestCase):
+    def test_hop_size(self):
+        for overlap, expected in [(0, 800), (0.25, 600), (0.5, 400), (0.75, 200)]:
+            grid = FrequencyGrid(8000, 10, overlap=overlap)
+            self.assertEqual(grid.hop_size, expected)
+            self.assertEqual(grid.overlap, overlap)
+            assert_array_equal(grid.full, FrequencyGrid(8000, 10).full)
+        self.assertEqual(FrequencyGrid(8000, 10).hop_size, 800)
+        self.assertEqual(FrequencyGrid(7, 1, overlap=0.5).hop_size, 4)
+        self.assertEqual(FrequencyGrid(8, 1, overlap=0.99).hop_size, 1)
+        self.assertEqual(FrequencyGrid(1, 1, overlap=0.5).hop_size, 1)
+
+    def test_invalid_overlap_and_readonly_hop(self):
+        for overlap in (-0.1, 1, 1.1, np.nan, np.inf, -np.inf, True, [0.5]):
+            with self.subTest(overlap=overlap), self.assertRaises(ValueError):
+                FrequencyGrid(8000, 10, overlap=overlap)
+        grid = FrequencyGrid(8000, 10, overlap=0.5)
+        with self.assertRaises((FrozenInstanceError, AttributeError, TypeError)):
+            grid.hop_size = 200

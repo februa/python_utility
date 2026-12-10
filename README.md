@@ -731,6 +731,18 @@ FFT 長・加算順序が変わるため、最適化前との差は浮動小数�
 
 ## FrequencyGrid：周波数格子とスライス
 
+`overlap` に重複率（`0 <= overlap < 1`、既定値 `0.0`）を指定すると、
+`hop_size` でフレームの移動サンプル数を取得できます。
+`nfft * (1 - overlap)` を四捨五入し、最小値を1とします。
+整数化により実際の重複率 `1 - hop_size / nfft` は指定値と異なる場合があります。
+
+```python
+freq = FrequencyGrid(fs=8000, dF=10, overlap=0.5)
+freq.nfft      # 800
+freq.overlap   # 0.5
+freq.hop_size  # 400
+```
+
 `FrequencyGrid(fs, dF)` は 0 Hz から fs Hz **まで両端を含む**格子です。
 `fs / dF` は正の整数が必要で、`nfft = fs / dF`、`nbin = nfft + 1`。
 浮動小数点の丸め誤差のみ許容し、`dF` は `fs / nfft` に正規化します。
