@@ -36,7 +36,7 @@ python -m pip install -e '.[secret]'
 そのプロジェクトの仮想環境を有効にしてから実行します。
 
 ```bash
-python -m pip install -e '/Users/leberac/Documents/projects/my_repo/utils[secret]'
+python -m pip install -e '/path/to/utils[secret]'
 ```
 
 パスは環境に合わせて変更してください。`[secret]` を含む引数全体を引用符で囲みます。
@@ -112,9 +112,10 @@ p = store.get("P33")
 利用するプロジェクトの仮想環境で、次を実行します。
 
 ```bash
-python -m pip install -e /Users/leberac/Documents/projects/my_repo/utils
+python -m pip install -e '/path/to/utils'
 ```
 
+`/path/to/utils` は utils リポジトリの実際のパスに置き換えてください。
 編集可能なインストールなので、このフォルダ内のコード変更が利用側にも反映されます。
 通常のインストールには `-e` を外してください。
 利用側に同名の `utils` パッケージがある場合は import が競合するため、名前の整理が必要です。
