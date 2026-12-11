@@ -1019,7 +1019,7 @@ FFT の全ビンには `freq.frequencies_full_slice`、rfft の全ビンには `
 ## Matplotlib のデータチップ
 
 描画機能を使う場合は `pip install -e '.[plot]'` で追加依存をインストールします。
-`DataTip` は `plt.connect` に直接渡せるコールバックです。
+`DataTip.connect()` でホバー・退出・クリック・ドラッグの4イベントを一括接続できます。
 
 ```python
 import matplotlib.pyplot as plt
@@ -1028,18 +1028,18 @@ from utils.plot import DataTip
 fig, ax = plt.subplots()
 ax.plot([0, 1, 2], [1, 4, 2], label="signal")
 
-tip = DataTip(radius=10)  # 点への距離、単位はピクセル
-cid = plt.connect("motion_notify_event", tip)
-leave_cid = plt.connect("figure_leave_event", tip)
-click_cid = plt.connect("button_press_event", tip)
-release_cid = plt.connect("button_release_event", tip)  # クリックとドラッグを判別
+tip = DataTip(radius=10).connect(fig)  # 点への距離、単位はピクセル
 plt.show()
 ```
 
-`tip` は接続中、変数として保持してください。複数Figureでは各canvasに接続します。
+`tip` は接続中、変数として保持してください。
+`tip.connect()` は現在のFigure（`plt.gcf()`）へ接続します。
+同じFigureへの再接続は重複せず、`tip.connect(other_fig)` で接続先を追加できます。
+`tip.disconnect()` は一括接続した全Figureのイベントを解除し、ホバーとドラッグを終了します。
+固定チップは残り、`tip.connect(fig)` で操作を再開できます。
 マウス付近のデータをオレンジ色の点で強調し、元データとインデックス（0始まり）を表示します。
 ホバー中のチップは範囲外に移動すると消え、ドラッグ中やツールバーのパン・ズーム中は表示しません。
-`button_press_event` と `button_release_event` にも接続すると、左クリックで選択点のチップを固定できます。
+左クリックで選択点のチップを固定できます。
 別の点へ移動しても固定分は残り、複数のチップを表示できます。
 固定済みの点やチップ上では重複表示せず、固定チップ本体または同じ点を左クリックすると削除します。
 固定チップの枠内を左ドラッグすると、元の点に対するマウスの方向に応じて
@@ -1071,10 +1071,7 @@ surface = ax.plot_surface(X, Y, Z)
 
 tip = DataTip()
 tip.add_mesh(surface, X, Y, Z)  # wireframeでも同じ登録方法
-plt.connect("motion_notify_event", tip)
-plt.connect("figure_leave_event", tip)
-plt.connect("button_press_event", tip)
-plt.connect("button_release_event", tip)
+tip.connect(fig)
 plt.show()
 ```
 
@@ -1088,7 +1085,8 @@ plt.show()
 引数の `DataTipSelection` には `artist`、`index`、`values`、画面座標 `xy` が入り、
 現在の選択は `tip.selection`（未選択時は `None`）からも参照できます。
 固定した選択は `tip.pinned` から参照できます。
-接続解除は `plt.disconnect(cid)`、`plt.disconnect(leave_cid)`、
-`plt.disconnect(click_cid)`、`plt.disconnect(release_cid)`、
-作成した注釈・マーカーの削除は `tip.remove()` で行います。
+接続解除は `tip.disconnect()`、一括接続と注釈・マーカー・登録データの削除は
+`tip.remove()` で行います。
+従来の `plt.connect(event_name, tip)` による手動接続も使えます。
+手動接続は一括接続と併用せず、返されたIDを `plt.disconnect(cid)` で解除してください。
 対話可能なMatplotlibバックエンドが必要です（静止画像のinline表示では動作しません）。

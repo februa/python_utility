@@ -242,9 +242,7 @@ def test_drag_pinned_tip_to_corner(offset, three_d):
     else:
         ax.plot([0, 1, 2], [0, 1, 0])
     tip = DataTip()
-    for name in ('motion_notify_event', 'button_press_event', 'button_release_event',
-                 'figure_leave_event'):
-        fig.canvas.mpl_connect(name, tip)
+    tip.connect(fig)
     fig.canvas.draw()
     point = proj3d.proj_transform(1, 1, 1, ax.get_proj())[:2] if three_d else (1, 1)
     click(fig, ax, tip, point)
@@ -297,3 +295,60 @@ def test_drag_cancellation_and_click_jitter(axes):
     tip(MouseEvent('button_press_event', fig.canvas, x, y, button=1))
     tip.clear_pinned()
     assert tip._drag is None
+
+
+def emit(fig, ax, name, xy=(1, 1), button=None):
+    px, py = ax.transData.transform(xy)
+    event = MouseEvent(name, fig.canvas, px, py, button=button)
+    fig.canvas.callbacks.process(name, event)
+
+
+def test_connect_default_duplicate_disconnect_and_reconnect(axes):
+    fig, ax = axes
+    line, = ax.plot([0, 1, 2], [0, 1, 0])
+    fig.canvas.draw()
+    tip = DataTip().connect()
+    assert tip.connect(fig) is tip
+    emit(fig, ax, 'motion_notify_event')
+    assert tip.selection.artist is line
+    emit(fig, ax, 'figure_leave_event')
+    assert tip.selection is None
+    emit(fig, ax, 'button_press_event', button=1)
+    emit(fig, ax, 'button_release_event', button=1)
+    assert len(tip.pinned) == 1
+    tip.disconnect()
+    tip.disconnect()
+    emit(fig, ax, 'button_press_event', button=1)
+    emit(fig, ax, 'button_release_event', button=1)
+    assert len(tip.pinned) == 1
+    emit(fig, ax, 'motion_notify_event', (0, 0))
+    assert tip.selection is None
+    tip.connect(fig)
+    emit(fig, ax, 'button_press_event', button=1)
+    emit(fig, ax, 'button_release_event', button=1)
+    assert not tip.pinned
+    tip.remove()
+    emit(fig, ax, 'motion_notify_event')
+    assert tip.selection is None
+    assert not ax.texts
+
+
+def test_connect_multiple_figures_and_preserve_other_callbacks():
+    fig1, ax1 = plt.subplots()
+    fig2, ax2 = plt.subplots()
+    tip = DataTip().connect(fig1).connect(fig2)
+    received = []
+    fig1.canvas.mpl_connect('motion_notify_event', lambda event: received.append(event))
+    for fig, ax in [(fig1, ax1), (fig2, ax2)]:
+        line, = ax.plot([0, 1, 2], [0, 1, 0])
+        fig.canvas.draw()
+        emit(fig, ax, 'motion_notify_event')
+        assert tip.selection.artist is line
+    tip.disconnect()
+    for fig, ax in [(fig1, ax1), (fig2, ax2)]:
+        emit(fig, ax, 'motion_notify_event')
+        assert tip.selection is None
+    assert len(received) == 2
+    tip.remove()
+    plt.close(fig1)
+    plt.close(fig2)

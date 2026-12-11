@@ -18,9 +18,9 @@ class DataTipSelection:
 class DataTip:
     """呼び出し可能なホバーハンドラ。
 
-    ``tip = DataTip(); plt.connect('motion_notify_event', tip)`` として使う。
-    button_press_event / button_release_event にも接続すると、
-    左クリックで固定・解除、固定チップのドラッグで四隅への配置ができる。
+    ``tip = DataTip().connect()`` で現在のFigureへ必要なイベントを一括接続する。
+    ``connect(fig)`` でFigureを指定でき、``disconnect()`` で接続を解除する。
+    従来どおり ``plt.connect('motion_notify_event', tip)`` でも使える。
     tip は接続中保持すること。plot、imshow、pcolormesh を自動検出する。
     surface/wireframe は ``add_mesh(artist, X, Y, Z)`` で元データを登録する。
     radius は点を選択する距離（ピクセル）。画像と平面メッシュはセル内で選択。
@@ -44,6 +44,39 @@ class DataTip:
         self._markers = {}
         self._pinned = []
         self._drag = None
+        self._connections = {}
+
+    def connect(self, figure=None):
+        """Figureへ4イベントを一括接続し、selfを返す。
+
+        省略時は pyplot.gcf() を使用。同じFigureへの重複接続は行わない。
+        異なるFigureを渡すと接続先を追加する。接続中はselfを保持すること。
+        """
+        if figure is None:
+            from matplotlib import pyplot as plt
+            figure = plt.gcf()
+        canvas = figure.canvas
+        if canvas not in self._connections:
+            self._connections[canvas] = tuple(
+                canvas.mpl_connect(name, self) for name in (
+                    'motion_notify_event', 'figure_leave_event',
+                    'button_press_event', 'button_release_event',
+                )
+            )
+        return self
+
+    def disconnect(self):
+        """connect()で作った全接続を解除。固定チップ・登録データは保持する。
+
+        ホバーとドラッグを終了する。手動のplt.connectによる接続は解除しない。
+        connect()で再開できる。
+        """
+        for canvas, ids in self._connections.items():
+            for cid in ids:
+                canvas.mpl_disconnect(cid)
+        self._connections.clear()
+        self._drag = None
+        self.clear()
 
     def add_mesh(self, artist, x, y, z):
         """3D surface/wireframe と対応する格子点を登録（配列はコピー）。
@@ -344,8 +377,8 @@ class DataTip:
                 annotation.figure.canvas.draw_idle()
 
     def remove(self):
-        """作成した注釈と登録データを解放。イベント接続は呼び出し側で解除。"""
-        self.clear()
+        """一括接続・注釈・登録データを解放。手動接続は呼び出し側で解除。"""
+        self.disconnect()
         self.clear_pinned()
         for annotation in self._annotations.values():
             annotation.remove()
