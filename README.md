@@ -301,6 +301,31 @@ physical = directions[:, az_interp.physical_slice, :]
 クリップして得た角度に対応します。COS／SIN の補間用部分格子にも、
 前述の単調な半周期内に収める条件が適用されます。
 
+## 統合コンフィグの使用例
+
+[`examples/simulation_config.py`](examples/simulation_config.py) の
+`SimulationConfig` は、初期化引数から `ArrayGeometry`、`FrequencyGrid`、
+`BeamGrid`、`BeamDirections`、`SignalScene`、`SignalGenerator` を内部で生成します。
+直線アレイ・狭帯域信号1個・無相関雑音を組み合わせた、利用側の設定クラスの例です。
+
+```python
+from examples.simulation_config import SimulationConfig
+
+config = SimulationConfig(
+    fs=8000, dF=10, overlap=0.5,
+    n_channels=8, spacing=0.05,
+    signal_frequency=1200, signal_level=0, noise_level=-20,
+)
+samples = config.generator.generate(config.frequency_grid.nfft)
+directions = config.beam_directions.directions
+bin_indices = config.bin_indices
+```
+
+`fs` は一度だけ指定し、周波数格子と生成器で共有します。角度は rad です。
+生成器は状態を持つため、条件変更時は `SimulationConfig` を作り直します。
+`examples` は配布パッケージには含まれません。リポジトリのルートから
+`python -m examples.simulation_config` で波形生成と FFT の例を実行できます。
+
 ## 開発・テスト
 
 ```bash
