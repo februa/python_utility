@@ -14,7 +14,7 @@ Python 3.10 以上に対応し、NumPy を使用します。
 | `utils.geometry` | `ArrayGeometry`, `arrays` |
 | `utils.filter` | `OverlapSaveFilter` |
 | `utils.signal` | 信号・雑音の設定、ファクトリ関数、`SignalGenerator` |
-| `utils.plot` | `DataTip` |
+| `utils.plot` | `DataTip`, `SliceViewer` |
 | `utils.secret` | AES-256-GCM の `NumericStore` |
 
 実装は `src/utils/<名前空間>/` に配置しています。
@@ -1015,6 +1015,133 @@ FFT の全ビンには `freq.frequencies_full_slice`、rfft の全ビンには `
 呼び出し後に元の配列を変更しても反復対象は変わりません。
 返り値は変数に保持し、何度でも `for k in bins:` で反復できます。
 配列に統一したい場合は `np.asarray(bins)` を使えます。
+
+## 2・3次元データの断面表示
+
+`SliceViewer` は3次元の実数配列から指定軸の1点を取り出し、残る2軸を
+ヒートマップで表示します。図の周囲のスライダーで断面位置を変更できます。
+2次元配列を渡すと、指定軸の1点を取り出した1次元データをライン表示します。
+`pip install -e '.[plot]'` で描画用の追加依存をインストールしてください。
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from utils.plot import SliceViewer
+
+# 例: (時刻, 周波数, 方向)
+data = np.random.default_rng(0).random((30, 64, 90))
+viewer = SliceViewer(data, axis=0, index=10, slider_label="Time index",
+                     cmap="viridis")
+viewer.axes.set_xlabel("Direction index")
+viewer.axes.set_ylabel("Frequency index")
+viewer.figure.colorbar(viewer.image, ax=viewer.axes, label="Power")
+plt.show()
+```
+
+2次元データの例です。`axis=0` なら行、`axis=1` なら列を切り替えます。
+
+```python
+data = np.random.default_rng(0).random((30, 128))  # (時刻, サンプル)
+viewer = SliceViewer(data, axis=0, index=10, slider_label="Time index",
+                     color="tab:blue", linewidth=1.5)
+viewer.axes.set_xlabel("Sample index")
+viewer.axes.set_ylabel("Amplitude")
+plt.show()
+```
+
+3次元の整相結果から水平角のラインを表示する場合は、`line_axis` で残す軸を指定します。
+残る俯仰角・周波数はそれぞれ独立したスライダーで選びます。
+
+```python
+# beam_db.shape == (水平角数, 俯仰角数, 周波数数)
+# 複素振幅から振幅・パワー・dBへの変換は呼び出し側で行う
+viewer = SliceViewer(
+    beam_db,
+    coords=(azimuths, elevations, frequencies),
+    line_axis=0,
+    indices={1: 10, 2: 20},
+    axis_labels=("Azimuth [deg]", "Elevation [deg]", "Frequency [Hz]"),
+    slider_position="bottom",
+)
+viewer.axes.set_ylabel("Beam output [dB]")
+viewer.axes.grid(True)
+viewer.set_index(15, axis=1)  # 俯仰だけ変更
+viewer.set_index(30, axis=2)  # 周波数だけ変更
+plt.show()
+```
+
+- この例の初期表示は `beam_db[:, 10, 20]` です。`indices` で省略した選択軸は0から始まります。
+  `line_axis` と `axis` / `index` は同時指定できません。
+- `axis_labels` はデータの次元順に指定し、表示軸とスライダーのラベルに使います。
+  ラインの縦軸ラベルは `viewer.axes.set_ylabel(...)` で設定します。
+- 複数スライダーでは `set_index(index, axis=...)` の軸指定が必須です。
+  現在位置は読み取り専用の `viewer.indices`（軸番号→整数位置）で確認できます。
+  `viewer.sliders[1]` と `viewer.slider_axes[1]` は軸1のスライダーとAxesです。
+- 2本とも `slider_position` の指定側に配置し、軸番号順にプロットに近い側から並べます。
+  複数スライダーでは `slider_ax` / `slider_label` は使わず、自動配置と `axis_labels` を使います。
+  この場合、単数の `viewer.slider` / `viewer.slider_ax` は `None`、`viewer.index` はエラーになります。
+  従来の1本スライダーでは引き続きこれらの属性を使えます。
+- ラインの縦軸はデータ全体の範囲で固定し、2本のスライダーを操作しても変えません。
+
+実座標は、入力データの次元順に `coords` で指定します。
+
+```python
+times = np.arange(30) * 0.1
+frequencies = np.geomspace(100, 8000, 64)
+angles = np.linspace(-90, 90, 90)
+data = np.random.default_rng(0).random((30, 64, 90))
+viewer = SliceViewer(data, coords=(times, frequencies, angles),
+                     axis=0, index=10, slider_label="Time [s]", cmap="viridis")
+viewer.axes.set(xlabel="Angle [deg]", ylabel="Frequency [Hz]")
+viewer.figure.colorbar(viewer.image, ax=viewer.axes)
+plt.show()
+
+# 2次元入力: 横軸はfrequencies、スライダーの表示値はtimes
+viewer = SliceViewer(data[:, :, 0], coords=(times, frequencies), axis=0)
+viewer.axes.set(xlabel="Frequency [Hz]", ylabel="Amplitude")
+plt.show()
+```
+
+- `coords` は次元数と同数の座標配列を渡します。各配列は対応する次元と同じ長さの
+  1次元の有限実数で、厳密な昇順または降順とします。座標配列はコピーして保持します。
+  `coords` 全体、または要素の `None` はサンプル番号を使います。
+- スライダーは整数のサンプル位置で移動し、選択した実座標を表示します。
+  `index` / `set_index()` の引数は実座標ではなく、引き続き整数位置です。
+- 3次元入力で `coords` を渡した場合は `pcolormesh` を使い、不等間隔座標にも対応します。
+  座標はセル中心とし、境界は隣接座標の中点、両端は半間隔の外挿で求めます。
+  1点だけの軸は中心の前後0.5を境界とします。
+  `extent`, `origin`, `interpolation`, `shading` との併用はできません。
+  この場合の `viewer.image` は `QuadMesh` で、カラーバーや `set_clim()` に使えます。
+- `axis` は切断する軸（負の軸番号も可）、`index` は初期位置（0始まり）。
+  3次元入力は残る軸の順序を保ち、先の軸が縦、後の軸が横になります。
+  2次元入力は残る軸の座標（省略時はサンプル番号）が横、データの値が縦になります。
+- `viewer.axes` は描画先のMatplotlib `Axes` です。`set_title`, `set_xlabel`,
+  `set_xlim`, `set_ylim`, `set_yscale`, `grid` などで設定を編集できます。
+  設定は断面切り替え後も保持されます。`viewer.ax` も同じAxesを参照します。
+  スライダー側のAxesは `viewer.slider_ax` です。
+- `viewer.set_index(5)` でコードからも切り替えられます。現在位置は `viewer.index`。
+- 既存の図には `ax=ax` で配置できます。スライダー用Axesも指定したい場合は、
+  同じFigure内の別Axesを `slider_ax=slider_ax` に渡します。
+- `slider_position="bottom"`（既定）、`"top"`、`"left"`、`"right"` で
+  スライダーの配置を選べます。上下は横向き、左右は縦向きです。
+  例: `SliceViewer(data, axis=0, slider_position="right")`。
+  `slider_ax` を渡した場合はそのAxesの位置を保ち、`slider_position` は
+  スライダーの向きだけを決めます。
+- 座標指定なしの3次元入力の `cmap`, `extent`, `vmin`, `vmax`, `norm` などは `imshow` に渡されます。
+  既定は `origin="lower", aspect="auto"`。色の範囲は全断面共通で、
+  `norm` を指定しない場合は配列全体の有限・非マスク値から決まります。
+  `norm` 指定時の範囲はそのNormalizeに従います。
+  座標指定時は `pcolormesh` に描画引数を渡し、色範囲の決定方法は共通です。
+- 2次元入力の `color`, `linewidth`, `marker` などは `plot` に渡されます。
+  縦軸の範囲は配列全体の有限・非マスク値が収まる範囲で固定します。
+  `viewer.axes.set_ylim(...)` で変更でき、既存Axesの手動設定も保持します。
+  ラインは `viewer.line`、ヒートマップは `viewer.image` で参照でき、
+  使用しない側は `None` になります。
+- 複素数は `abs(data)` などで実数に変換してください。空の軸は受け付けません。
+  切断軸が1点だけの場合はスライダーを無効にします。
+- 元配列はコピーせず保持します。表示中は `viewer` への参照を保持してください。
+  `viewer.disconnect()` はイベント接続を解除し、画像を残します。Figureを閉じた際にも解除します。
+- 操作には対話可能なMatplotlibバックエンドが必要です。Notebookの静止画像表示では操作できません。
 
 ## Matplotlib のデータチップ
 
