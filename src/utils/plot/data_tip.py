@@ -25,10 +25,13 @@ class DataTip:
     surface/wireframe は ``add_mesh(artist, X, Y, Z)`` で元データを登録する。
     radius は点を選択する距離（ピクセル）。画像と平面メッシュはセル内で選択。
     formatter は DataTipSelection を受け取り表示文字列を返す関数。
+    hover=False ではホバー表示のみを無効にする（クリックでの固定は可能）。
+    swipe=True では固定点からの左右ドラッグで前後のサンプルへ移動する。
+    2D格子では同じ行の前後の列へ移動。チップ本体のドラッグは配置変更。
     Matplotlib はインスタンス生成時にのみ必要。
     """
 
-    def __init__(self, radius=10, formatter=None):
+    def __init__(self, radius=10, formatter=None, *, hover=True, swipe=False):
         if not np.isfinite(radius) or radius <= 0:
             raise ValueError("radius must be positive and finite")
         from matplotlib.collections import QuadMesh
@@ -38,6 +41,8 @@ class DataTip:
         self._types = (Line2D, AxesImage, QuadMesh)
         self.radius = float(radius)
         self.formatter = formatter or self._format
+        self.hover = bool(hover)
+        self.swipe = bool(swipe)
         self.selection = None
         self._meshes = {}
         self._annotations = {}
@@ -206,9 +211,11 @@ class DataTip:
                 if annotation.contains(event)[0] or marker.contains(event)[0]:
                     if clicking:
                         # 枠内からの操作だけをドラッグとして扱う。
-                        if annotation.get_bbox_patch().contains(event)[0]:
+                        on_label = annotation.get_bbox_patch().contains(event)[0]
+                        if on_label or (self.swipe and marker.contains(event)[0]):
                             self._drag = dict(pin=self._pinned[i],
-                                start=np.array([event.x, event.y]), moved=False)
+                                start=np.array([event.x, event.y]), moved=False,
+                                swipe=not on_label)
                             # Axes3D の既定の左ドラッグ回転との競合を防ぐ。
                             if hasattr(annotation.axes, 'get_proj'):
                                 annotation.axes.button_pressed = None
@@ -220,6 +227,8 @@ class DataTip:
                     return
         ax = event.inaxes
         if ax is None or event.name == 'figure_leave_event' or (not clicking and event.button is not None):
+            return
+        if not clicking and not self.hover:
             return
         self._mouse = np.array([event.x, event.y])
         hits = []
@@ -293,6 +302,21 @@ class DataTip:
         if event.name == 'button_release_event' and event.button != 1:
             return True
         mouse = np.array([event.x, event.y])
+        if state.get('swipe', False):
+            # 点からのスワイプは、解放時に1サンプルだけ移動する。
+            if np.linalg.norm(mouse - state['start']) >= 5:
+                state['moved'] = True
+            if event.name == 'button_release_event':
+                dx, dy = mouse - state['start']
+                if self.swipe and abs(dx) >= 20 and abs(dx) > abs(dy):
+                    self._step_pin(state['pin'], 1 if dx > 0 else -1)
+                elif not state['moved']:
+                    annotation.remove()
+                    marker.remove()
+                    self._pinned = [pin for pin in self._pinned if pin is not state['pin']]
+                self._drag = None
+                event.canvas.draw_idle()
+            return True
         if np.linalg.norm(mouse - state['start']) >= 5:
             state['moved'] = True
         if state['moved']:
@@ -310,6 +334,88 @@ class DataTip:
             self._drag = None
         event.canvas.draw_idle()
         return True
+
+    def _sample_at(self, artist, index):
+        """元データの指定位置を取得。2D格子は(row, col)。範囲外・欠損はNone。"""
+        if any(i < 0 for i in index):
+            return None
+        line_type, image_type, mesh_type = self._types
+        transform = artist.get_transform()
+        try:
+            if artist in self._meshes:
+                position = [a[index] for a in self._meshes[artist]]
+                values = dict(zip(('x', 'y', 'z'), position))
+            elif isinstance(artist, line_type):
+                if hasattr(artist, 'get_data_3d'):
+                    position = [np.asanyarray(a)[index] for a in artist.get_data_3d()]
+                    values = dict(zip(('x', 'y', 'z'), position))
+                else:
+                    position = artist.get_xydata()[index[0]]
+                    values = dict(zip(('x', 'y'),
+                        (np.asanyarray(a)[index] for a in artist.get_data())))
+            elif isinstance(artist, image_type):
+                a = artist.get_array()
+                value = a[index]
+                row, col = index
+                rows, cols = a.shape[:2]
+                left, right, bottom, top = artist.get_extent()
+                v = (row + .5)/rows
+                if artist.origin == 'upper':
+                    v = 1-v
+                position = (left + (col+.5)/cols*(right-left), bottom + v*(top-bottom))
+                values = dict(x=position[0], y=position[1], value=value)
+            elif isinstance(artist, mesh_type):
+                coordinates = artist.get_coordinates()
+                a = artist.get_array()
+                if a is None:
+                    return None
+                if a.shape[:2] == coordinates.shape[:2]:
+                    position, value = coordinates[index], a[index]
+                else:
+                    rows, cols = np.array(coordinates.shape[:2])-1
+                    value = a.reshape((rows, cols) + a.shape[2:])[index]
+                    row, col = index
+                    position = coordinates[row:row+2, col:col+2].mean(axis=(0, 1))
+                values = dict(x=position[0], y=position[1], value=value)
+            else:
+                return None
+        except IndexError:
+            return None
+        if any(np.ma.is_masked(v) for v in values.values()):
+            return None
+        if not np.isfinite(np.asarray(position, dtype=float)).all():
+            return None
+        if 'value' in values and not np.isfinite(values['value']).all():
+            return None
+        if 'z' in values:
+            from mpl_toolkits.mplot3d import proj3d
+            x, y, _ = proj3d.proj_transform(*position, artist.axes.get_proj())
+            pixel = artist.axes.transData.transform((x, y))
+        else:
+            pixel = transform.transform(position)
+        if not np.isfinite(pixel).all():
+            return None
+        return DataTipSelection(artist, index, values, tuple(pixel))
+
+    def _step_pin(self, pin, step):
+        selection, annotation, marker = pin
+        index = (*selection.index[:-1], selection.index[-1] + step)
+        target = self._sample_at(selection.artist, index)
+        if target is None:
+            return
+        placement = annotation.get_position(), annotation.get_ha(), annotation.get_va()
+        annotation.remove()
+        marker.remove()
+        self._pinned = [p for p in self._pinned if p is not pin]
+        self.selection = target
+        # 移動先がすでに固定済みなら、そのチップへ合流する。
+        if any(s.artist is target.artist and s.index == target.index for s, _, _ in self._pinned):
+            return
+        self._toggle_pin(target)
+        annotation = self._pinned[-1][1]
+        annotation.set_position(placement[0])
+        annotation.set_horizontalalignment(placement[1])
+        annotation.set_verticalalignment(placement[2])
 
     @property
     def pinned(self):

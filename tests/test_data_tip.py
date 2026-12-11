@@ -352,3 +352,111 @@ def test_connect_multiple_figures_and_preserve_other_callbacks():
     tip.remove()
     plt.close(fig1)
     plt.close(fig2)
+
+
+def swipe_pin(fig, tip, dx, dy=0, which=0):
+    fig.canvas.draw()
+    annotation = tip._pinned[which][1]
+    start = annotation.xycoords(fig.canvas.get_renderer()).transform((0, 0))
+    end = start + (dx, dy)
+    for name, xy in [('button_press_event', start), ('motion_notify_event', end),
+                     ('button_release_event', end)]:
+        fig.canvas.callbacks.process(name, MouseEvent(name, fig.canvas, *xy, button=1))
+
+
+def test_hover_option_and_click_when_disabled(axes):
+    fig, ax = axes
+    ax.plot([0, 1, 2], [0, 1, 0])
+    fig.canvas.draw()
+    tip = DataTip(hover=False).connect(fig)
+    emit(fig, ax, 'motion_notify_event')
+    assert tip.selection is None
+    emit(fig, ax, 'button_press_event', button=1)
+    emit(fig, ax, 'button_release_event', button=1)
+    assert len(tip.pinned) == 1
+    tip.hover = True
+    emit(fig, ax, 'motion_notify_event', (0, 0))
+    assert tip.selection.index == (0,)
+    tip.hover = False
+    emit(fig, ax, 'motion_notify_event', (0, 0))
+    assert tip.selection is None
+    assert not tip._annotations[ax].get_visible()
+
+
+@pytest.mark.parametrize('kind', ['line', 'image', 'mesh', 'gouraud', 'surface', 'line3d'])
+def test_swipe_previous_next_and_limits(kind):
+    fig = plt.figure()
+    ax = fig.add_subplot(projection='3d' if kind in ('surface', 'line3d') else None)
+    tip = DataTip(hover=False, swipe=True).connect(fig)
+    if kind == 'line':
+        ax.plot([2, 1, 0], [0, 1, 0])  # xの大小ではなく元の配列順
+    elif kind == 'line3d':
+        ax.plot([0, 1, 2], [0, 1, 2], [0, 1, 2])
+    elif kind == 'image':
+        ax.imshow(np.arange(9).reshape(3, 3), origin='upper', extent=(-.5, 2.5, 2.5, -.5))
+    elif kind == 'mesh':
+        ax.pcolormesh(np.arange(4)-.5, np.arange(4)-.5, np.arange(9).reshape(3, 3))
+    elif kind == 'gouraud':
+        ax.pcolormesh(np.arange(3), np.arange(3), np.arange(9).reshape(3, 3), shading='gouraud')
+    else:
+        x, y = np.meshgrid(np.arange(3.), np.arange(3.))
+        tip.add_mesh(ax.plot_surface(x, y, x+y), x, y, x+y)
+    fig.canvas.draw()
+    point = (1, 1)
+    if kind in ('surface', 'line3d'):
+        point = proj3d.proj_transform(1, 1, 2 if kind == 'surface' else 1, ax.get_proj())[:2]
+    click(fig, ax, tip, point)
+    original_index = tip.pinned[0].index
+    # チップ位置はスワイプ後も保持。
+    tip._pinned[0][1].set_position((-12, -12))
+    tip._pinned[0][1].set_ha('right')
+    tip._pinned[0][1].set_va('top')
+    swipe_pin(fig, tip, 30)
+    assert tip.pinned[0].index == (*original_index[:-1], 2)
+    assert tip._pinned[0][1].get_position() == (-12, -12)
+    assert tip.pinned[0].values['x'] == (0 if kind == 'line' else 2)
+    if kind in ('image', 'mesh', 'gouraud'):
+        assert tip.pinned[0].values['value'] == 5
+    if kind == 'surface':
+        assert tip.pinned[0].values['z'] == 3
+    swipe_pin(fig, tip, 40)  # 端では停止し、次の行へ折り返さない。
+    assert tip.pinned[0].index[-1] == 2
+    swipe_pin(fig, tip, -30)
+    assert tip.pinned[0].index == original_index
+    swipe_pin(fig, tip, -30)
+    assert tip.pinned[0].index[-1] == 0
+    swipe_pin(fig, tip, -30)
+    assert tip.pinned[0].index[-1] == 0
+    plt.close(fig)
+
+
+def test_swipe_threshold_duplicate_and_disable(axes):
+    fig, ax = axes
+    ax.plot([0, 1, 2], [0, 1, 0])
+    tip = DataTip(swipe=True).connect(fig)
+    click(fig, ax, tip, (1, 1))
+    swipe_pin(fig, tip, 10)  # 小さい動きは移動にも削除にもならない。
+    assert tip.pinned[0].index == (1,)
+    swipe_pin(fig, tip, 25, 40)  # 縦方向主体の動きは無視。
+    assert tip.pinned[0].index == (1,)
+    click(fig, ax, tip, (2, 0))
+    swipe_pin(fig, tip, 30)
+    assert len(tip.pinned) == 1
+    assert tip.pinned[0].index == (2,)
+    tip.swipe = False
+    click(fig, ax, tip, (2, 0))  # 無効時は従来のクリック削除。
+    assert not tip.pinned
+
+
+@pytest.mark.parametrize('kind', ['line', 'image'])
+def test_swipe_missing_sample_keeps_current(axes, kind):
+    fig, ax = axes
+    if kind == 'line':
+        ax.plot([0, 1, 2], [0, 1, np.nan])
+    else:
+        ax.imshow(np.ma.array([[1, 2, 3]], mask=[[0, 0, 1]]))
+    tip = DataTip(swipe=True).connect(fig)
+    click(fig, ax, tip, (1, 1 if kind == 'line' else 0))
+    previous = tip.pinned[0]
+    swipe_pin(fig, tip, 30)
+    assert tip.pinned[0] is previous
