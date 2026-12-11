@@ -5,13 +5,13 @@ from unittest.mock import patch
 import numpy as np
 
 from utils.geometry import ArrayGeometry
-from utils.signal import InputSignals, SignalGenerator, uncorr_noise, isotropic_noise, broadband
+from utils.signal import SignalScene, SignalGenerator, uncorr_noise, isotropic_noise, broadband
 from utils.signal.signal_generator import _band_kernel
 
 
 class TestUncorrNoiseGeneration(unittest.TestCase):
     def make(self, noise=None, positions=None, **kwargs):
-        settings = InputSignals(noises=[noise if noise is not None else
+        settings = SignalScene(noises=[noise if noise is not None else
                                        uncorr_noise(300, 900, NL=0)],
                                db_to_v=lambda db: 10**(db/20))
         if positions is not None:
@@ -66,7 +66,7 @@ class TestUncorrNoiseGeneration(unittest.TestCase):
             past, old = extended[:, -32:], h
 
     def test_mixed_sources_share_inverse_fft(self):
-        settings = InputSignals([broadband(200, 1000, SL=0)],
+        settings = SignalScene([broadband(200, 1000, SL=0)],
                                 [uncorr_noise(100, 900, NL=0), isotropic_noise(200, 900, NL=0)],
                                 db_to_v=lambda db: 1.)
         g = SignalGenerator(settings, 4000, array=ArrayGeometry([[0, 0, 0], [0.1, 0, 0]]),

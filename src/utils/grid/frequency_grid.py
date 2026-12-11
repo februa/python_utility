@@ -178,14 +178,14 @@ class FrequencyGrid:
                     domain: str = "half") -> NDArray[np.int64]:
         """信号設定から処理ビンを昇順・重複なしで返す。
 
-        signals は単一信号、信号 iterable、または InputSignals。
+        signals は単一信号、信号 iterable、または SignalScene。
         狭帯域は最近傍と左右 n ビン、広帯域は帯域内ビンと左右 n ビン。
         広帯域内にビンがなければ選択しない。雑音は対象外。
         domain='half' は rfft、'full' は FFT の添字範囲。
         範囲外の周波数は端へ丸めず無視し、折り返しや負周波数側の追加はしない。
         """
-        from ..signal.input_signals import (
-            InputSignals, Signal, NarrowBandSignal, BroadBandSignal, _finite,
+        from ..signal.signal_scene import (
+            SignalScene, Signal, NarrowBandSignal, BroadBandSignal, _finite,
         )
 
         t = _finite(t, "t")
@@ -195,7 +195,7 @@ class FrequencyGrid:
         if domain not in ("half", "full"):
             raise ValueError("domain must be 'half' or 'full'")
         count = self.nbin_half if domain == "half" else self.nbin_full
-        if isinstance(signals, InputSignals):
+        if isinstance(signals, SignalScene):
             signals = signals.signals
         elif isinstance(signals, Signal):
             signals = [signals]

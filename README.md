@@ -390,41 +390,31 @@ np.testing.assert_allclose(
 
 ## 入力信号・雑音の設定管理
 
-`InputSignals` は信号と雑音を別々に複数登録し、設定の時間評価・RMS 電圧への
+`SignalScene` は信号と雑音を別々に複数登録し、設定の時間評価・RMS 電圧への
 変換・片側パワースペクトル密度（PSD）の計算を行います。波形生成、フィルタの
 設計・適用、アレイへの伝搬処理は含みません。
 
 ```python
-from utils.signal import (
-    InputSignals,
-    NarrowBandSignal,
-    BroadBandSignal,
-    IsotropicNoise,
-    BandPassSpec,
-)
+from utils.signal import SignalScene, db_to_voltage, linear
 
-inputs = InputSignals(
-    signals=[
-        NarrowBandSignal(SL=100, f=lambda t: 1000 + 10*t, az=0, el=0),
-        BroadBandSignal(SL=90, TL=10, f_low=500, f_high=2000,
-                        az=lambda t: 0.01*t, el=0,
-                        spectrum=lambda f: (f / 1000)**2),
-    ],
-    noises=[
-        IsotropicNoise(NL=lambda t: 60 + t,
-                       bandpass=BandPassSpec(f_low=500, f_high=2000),
-                       dimension=3),
-        IsotropicNoise(NL=50, bandpass=BandPassSpec(f_low=100, f_high=800),
-                       dimension=2, spectrum=lambda f: 1/f),
-    ],
-    # 一例。使用するレベルの基準・センサ感度に合わせて指定する。
-    db_to_v=lambda db: 1e-6 * 10**(db / 20),
-)
-snapshot = inputs.at(2.0)
-voltage = inputs.voltage("0", t=2.0)
-psd = inputs.psd("1", edges=[0, 500, 1000, 1500, 2000, 2500], t=2.0)
-noise_psd = inputs.noise_psd("0", edges=[0, 500, 1000, 2000], t=2.0)
+scene = SignalScene(db_to_v=db_to_voltage(1e-6))
+scene.add_narrowband("target", linear(1000, 10), SL=100)
+scene.add_broadband("interference", 500, 2000, SL=90, TL=10,
+                az=linear(0, 0.01), spectrum=lambda f: (f / 1000)**2)
+scene.add_isotropic_noise("background", 500, 2000, NL=linear(60, 1))
+scene.add_uncorr_noise("sensor", 100, 800, NL=50)
+
+snapshot = scene.at(2.0)
+voltage = scene.voltage("target", t=2.0)
+psd = scene.psd("interference", edges=[0, 500, 1000, 1500, 2000, 2500], t=2.0)
+noise_psd = scene.noise_psd("background", edges=[0, 500, 1000, 2000], t=2.0)
 ```
+
+`scene.add_` の補完から `add_narrowband` / `add_broadband` / `add_isotropic_noise` /
+`add_uncorr_noise` を選んで名前付きで登録できます。各メソッドは引数と型を明示しており、
+戻り値は `None`、同じ種類の管理領域（信号／雑音）で重複した名前はエラーです。
+個別に設定を作成・再利用する場合は、従来のファクトリと `add` / `add_noise` も使えます。
+
 
 - `SL` は音源レベル、`TL` は伝搬損失（既定値 0 dB）。信号の変換入力は `SL - TL`。
   広帯域の `SL` は帯域全体、`TL` は帯域内で一様です。`rl` 属性はありません。
@@ -451,10 +441,12 @@ noise_psd = inputs.noise_psd("0", edges=[0, 500, 1000, 2000], t=2.0)
 - `IsotropicNoise.dimension` は 2（水平面全方位）または 3（球面全体、既定値）。
   PSD は単一点の値であり、素子間相関やクロススペクトルは計算しません。
 - リスト登録時の名前は信号・雑音それぞれで `"0"`, `"1"`, ...。
-  信号には `add/get/update/remove`、雑音には `add_noise/get_noise/update_noise/remove_noise`
-  を使い任意の名前で管理できます。重複名はエラーです。
+  作成済みの設定は `add(name, signal)` / `add_noise(name, noise)` で追加し、
+  `get(name)` / `get_noise(name)` で参照できます。信号と雑音は別の名前空間で、
+  それぞれの中で重複名はエラーです。
   `signals` / `noises` はリストのコピー、各設定は変更不可の dataclass です。
-  更新は新しい設定を渡して行います。
+- シーンは追加・参照・評価を行うためのクラスで、登録済みの設定を更新・削除するAPIはありません。
+  条件を変えて比較する場合は新しいシーンを作り、時間変化は `linear` などで最初から定義します。
 
 ### 白色雑音の設定
 
@@ -464,10 +456,10 @@ noise_psd = inputs.noise_psd("0", edges=[0, 500, 1000, 2000], t=2.0)
 素子ごとに独立な雑音を意味するものではありません。
 
 ```python
-from utils.signal import InputSignals, isotropic_noise, db_to_voltage
+from utils.signal import SignalScene, isotropic_noise, db_to_voltage
 
 fs = 8000.0
-inputs = InputSignals(
+inputs = SignalScene(
     noises=[
         # 500～2000 Hz の帯域制限白色雑音（帯域幅 1500 Hz）
         isotropic_noise(500, 2000, NL=60),
@@ -498,9 +490,9 @@ RMS 電圧を `V` とすると、総パワーは `V**2`、帯域内の片側 PSD
 同じ雑音を素子間で遅延させて使い回すモデルではありません。
 
 ```python
-from utils.signal import InputSignals, uncorr_noise, isotropic_noise, db_to_voltage
+from utils.signal import SignalScene, uncorr_noise, isotropic_noise, db_to_voltage
 
-inputs = InputSignals(
+inputs = SignalScene(
     noises=[
         uncorr_noise(500, 2000, NL=60),  # 帯域内白色、素子間で無相関
         uncorr_noise(100, 800, NL=50, spectrum=lambda f: 1/f),  # 有色
@@ -553,7 +545,7 @@ x = generator.generate(4096)  # (2, 4096)
 
 ```python
 from utils.signal import (
-    InputSignals,
+    SignalScene,
     narrowband,
     broadband,
     isotropic_noise,
@@ -562,7 +554,7 @@ from utils.signal import (
     db_to_voltage,
 )
 
-inputs = InputSignals(
+inputs = SignalScene(
     signals=[
         narrowband(1000, SL=100),
         narrowband(linear(1000, 10), SL=90, az=linear(0, 0.01)),
@@ -716,33 +708,25 @@ random_sparse = arrays.sparse(plane, np.sort(rng.choice(len(plane), 12, replace=
 
 ## SignalGenerator：信号・雑音の連続生成
 
-`InputSignals` を受け取り、狭帯域・広帯域・等方性雑音の内部生成器を管理して加算します。
+`SignalScene` を受け取り、狭帯域・広帯域・等方性雑音の内部生成器を管理して加算します。
 出力は常に実数 float64 の `(n_channels, n_samples)` です。
 
 ```python
-from utils.signal import (
-    InputSignals,
-    SignalGenerator,
-    narrowband,
-    broadband,
-    isotropic_noise,
-    db_to_voltage,
-)
+from utils.signal import SignalScene, SignalGenerator, db_to_voltage
 from utils.geometry import ArrayGeometry
 
-inputs = InputSignals(
-    signals=[narrowband(1000, SL=0), broadband(500, 2000, SL=-10)],
-    noises=[isotropic_noise(200, 3000, NL=-20)],
-    db_to_v=db_to_voltage(reference_v=1.0),
-)
+scene = SignalScene(db_to_v=db_to_voltage(reference_v=1.0))
+scene.add_narrowband("target", 1000, SL=0)
+scene.add_broadband("interference", 500, 2000, SL=-10)
+scene.add_isotropic_noise("background", 200, 3000, NL=-20)
 array = ArrayGeometry([[0, 0, 0], [0.1, 0, 0]])
-generator = SignalGenerator(inputs, fs=48000, array=array, speed=1500, seed=42)
+generator = SignalGenerator(scene, fs=48000, array=array, speed=1500, seed=42)
 x1 = generator.generate(4096)
 x2 = generator.generate(4096)  # 位相・乱数・FIR 履歴を継続
 print(generator.time)  # 次に返すサンプルの時刻 [s]
 generator.reset()  # 同じ設定・乱数系列で時刻 0 から再開
 
-single = SignalGenerator(inputs, fs=48000, seed=42)
+single = SignalGenerator(scene, fs=48000, seed=42)
 x = single.generate(1024)  # アレイなしは原点での (1, 1024)
 ```
 
@@ -758,7 +742,7 @@ x = single.generate(1024)  # アレイなしは原点での (1, 1024)
 - `noise_directions=32`: アレイでの等方性雑音に使う方向数。多いほど角度積分の近似が改善します。
 - `generate(0)` は空配列を返し、状態を進めません。`n_channels`、`fs`、`time` は読み取り専用です。
 
-設定一覧と共通 `db_to_v` は構築時に取得します。後から `InputSignals` を追加・更新しても
+設定一覧と共通 `db_to_v` は構築時に取得します。後から `SignalScene` に設定を追加しても
 既存の生成器には反映されません。新しい生成器を作成してください。時間変化する設定は
 元の callable を評価するので、時刻だけで値が決まる副作用のない関数を指定してください。
 内部で先読みするため、callable は要求サンプル数より先の時刻でも呼ばれます。
@@ -936,10 +920,10 @@ freq.nbin_half  # nfft // 2 + 1（同じ設定なら 401）
 ```python
 import numpy as np
 from utils.grid import FrequencyGrid
-from utils.signal import InputSignals, narrowband, broadband, linear
+from utils.signal import SignalScene, narrowband, broadband, linear
 
 freq = FrequencyGrid(fs=8000, dF=10)
-inputs = InputSignals(signals=[
+inputs = SignalScene(signals=[
     narrowband(linear(1000, 10), SL=100),
     narrowband(1020, SL=90),
     broadband(2000, 2200, SL=80),
@@ -961,8 +945,8 @@ Y = np.zeros_like(X)
 Y[..., bins] = selected
 ```
 
-- 単一の信号、信号リスト（iterable）、`InputSignals` を受け取ります。
-  `InputSignals` の雑音設定は選択に含めません。
+- 単一の信号、信号リスト（iterable）、`SignalScene` を受け取ります。
+  `SignalScene` の雑音設定は選択に含めません。
 - `t` は秒。瞬時周波数と帯域端をその時刻で評価します。
 - 狭帯域は最近傍ビンと左右各 `n` ビン。広帯域は帯域内に中心周波数があるビンと
   その両側各 `n` ビン。帯域内にビンがなければ空です。既定は `n=0`。

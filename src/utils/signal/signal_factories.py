@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 
-from .input_signals import (
+from .signal_scene import (
     BandPassSpec, BroadBandSignal, IsotropicNoise, NarrowBandSignal,
     Parameter, SpectrumShape, VoltageConverter, UncorrNoise, _finite,
 )

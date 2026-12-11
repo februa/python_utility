@@ -5,13 +5,13 @@ from unittest.mock import patch
 import numpy as np
 
 from utils.geometry import ArrayGeometry
-from utils.signal import InputSignals, SignalGenerator, broadband, isotropic_noise
+from utils.signal import SignalScene, SignalGenerator, broadband, isotropic_noise
 from utils.signal.signal_generator import BroadBandGenerator
 
 
 class TestSharedFFT(unittest.TestCase):
     def make_generator(self, block_size=64):
-        specs = InputSignals([
+        specs = SignalScene([
             broadband(100, 700, SL=-3),
             broadband(lambda t: 150 + 50*t, 900, SL=lambda t: 3*t,
                       az=lambda t: 2*t),
@@ -65,7 +65,7 @@ class TestSharedFFT(unittest.TestCase):
                 np.testing.assert_allclose(actual.generate(count), expected, atol=1e-13, rtol=1e-13)
 
     def test_transform_counts_after_filter_design(self):
-        settings = InputSignals([broadband(100, 800, SL=0) for _ in range(4)],
+        settings = SignalScene([broadband(100, 800, SL=0) for _ in range(4)],
                                 [isotropic_noise(200, 900, NL=0)], db_to_v=lambda db: 1.)
         generator = SignalGenerator(settings, 4000,
                                     array=ArrayGeometry(np.zeros((16, 3)) + [0.1, 0, 0]),

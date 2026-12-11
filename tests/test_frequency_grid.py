@@ -103,9 +103,9 @@ class FrequencyGridTests(unittest.TestCase):
                 g.get_slice(start, **kwargs)
 
     def test_signal_bins_mixed_time_varying_and_processing(self):
-        from utils.signal import InputSignals, narrowband, broadband, linear, isotropic_noise
+        from utils.signal import SignalScene, narrowband, broadband, linear, isotropic_noise
         g = FrequencyGrid(100, 10)
-        inputs = InputSignals(
+        inputs = SignalScene(
             [narrowband(linear(10, 10), SL=0), broadband(29, 41, SL=0)],
             [isotropic_noise(0, 50, NL=0)])
         assert_array_equal(g.signal_bins(inputs, t=0), [1, 3, 4])

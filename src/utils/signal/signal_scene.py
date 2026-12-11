@@ -167,8 +167,8 @@ class IsotropicNoise(Noise):
             raise ValueError("dimension must be 2 or 3")
 
 
-class InputSignals:
-    """信号と雑音を別々のリストで管理する。
+class SignalScene:
+    """信号と雑音を名前付きで追加し、生成条件を組み立てる。
 
     個別の db_to_v が共通設定より優先。未設定では電圧評価時にエラー。
     名前は任意。リスト経由の初期登録には各リスト内で '0', '1', ... を使う。
@@ -194,20 +194,54 @@ class InputSignals:
         return list(self._noises.values())
 
     def add(self, name: str, signal: Signal) -> None:
+        """作成済みの信号設定を追加する。重複名はエラー。"""
         self._put(self._signals, name, signal, Signal)
 
     def add_noise(self, name: str, noise: Noise) -> None:
+        """作成済みの雑音設定を追加する。重複名はエラー。"""
         self._put(self._noises, name, noise, Noise)
 
+    def add_narrowband(self, name: str, f: Parameter, *, SL: Parameter,
+                   az: Parameter = 0.0, el: Parameter = 0.0,
+                   TL: Parameter = 0.0,
+                   db_to_v: VoltageConverter | None = None) -> None:
+        """狭帯域信号を名前付きで追加する。f は Hz、az/el は rad。重複名はエラー。"""
+        from .signal_factories import narrowband
+        self.add(name, narrowband(f, SL=SL, az=az, el=el, TL=TL, db_to_v=db_to_v))
+
+    def add_broadband(self, name: str, f_low: Parameter, f_high: Parameter, *,
+                  SL: Parameter, az: Parameter = 0.0, el: Parameter = 0.0,
+                  TL: Parameter = 0.0, spectrum: SpectrumShape | None = None,
+                  db_to_v: VoltageConverter | None = None) -> None:
+        """広帯域信号を追加する。帯域端は Hz、SL は帯域全体。重複名はエラー。"""
+        from .signal_factories import broadband
+        self.add(name, broadband(f_low, f_high, SL=SL, az=az, el=el, TL=TL,
+                                 spectrum=spectrum, db_to_v=db_to_v))
+
+    def add_isotropic_noise(self, name: str, f_low: Parameter, f_high: Parameter, *,
+                        NL: Parameter, dimension: int = 3,
+                        spectrum: SpectrumShape | None = None,
+                        db_to_v: VoltageConverter | None = None) -> None:
+        """等方性雑音を追加する。dimension は 2（水平面）または 3（球面）。"""
+        from .signal_factories import isotropic_noise
+        self.add_noise(name, isotropic_noise(f_low, f_high, NL=NL, dimension=dimension,
+                                             spectrum=spectrum, db_to_v=db_to_v))
+
+    def add_uncorr_noise(self, name: str, f_low: Parameter, f_high: Parameter, *,
+                     NL: Parameter, spectrum: SpectrumShape | None = None,
+                     db_to_v: VoltageConverter | None = None) -> None:
+        """素子間無相関雑音を追加する。NL は各素子の帯域全体のレベル。"""
+        from .signal_factories import uncorr_noise
+        self.add_noise(name, uncorr_noise(f_low, f_high, NL=NL,
+                                          spectrum=spectrum, db_to_v=db_to_v))
+
     @staticmethod
-    def _put(items, name, value, kind, *, update=False):
+    def _put(items, name, value, kind):
         if not isinstance(name, str) or not name:
             raise ValueError("name must be a nonempty string")
         if not isinstance(value, kind):
             raise TypeError(f"expected {kind.__name__}")
-        if update and name not in items:
-            raise KeyError(name)
-        if not update and name in items:
+        if name in items:
             raise ValueError(f"duplicate name: {name}")
         items[name] = value
 
@@ -217,21 +251,9 @@ class InputSignals:
     def get_noise(self, name: str) -> Noise:
         return self._noises[name]
 
-    def update(self, name: str, signal: Signal) -> None:
-        self._put(self._signals, name, signal, Signal, update=True)
-
-    def update_noise(self, name: str, noise: Noise) -> None:
-        self._put(self._noises, name, noise, Noise, update=True)
-
-    def remove(self, name: str) -> Signal:
-        return self._signals.pop(name)
-
-    def remove_noise(self, name: str) -> Noise:
-        return self._noises.pop(name)
-
-    def at(self, t: float) -> InputSignals:
+    def at(self, t: float) -> SignalScene:
         t = _finite(t, "t")
-        result = InputSignals(db_to_v=self.db_to_v)
+        result = SignalScene(db_to_v=self.db_to_v)
         for name, signal in self._signals.items():
             result.add(name, signal.at(t))
         for name, noise in self._noises.items():

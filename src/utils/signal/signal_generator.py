@@ -5,7 +5,7 @@ import numpy as np
 
 from ..geometry.array_geometry import ArrayGeometry
 from ..buffer.buffer import _integer
-from .input_signals import (InputSignals, NarrowBandSignal, BroadBandSignal,
+from .signal_scene import (SignalScene, NarrowBandSignal, BroadBandSignal,
                             IsotropicNoise, UncorrNoise, _finite, _band_psd)
 from ..buffer.history import HistoryBuffer
 
@@ -192,18 +192,18 @@ class UncorrNoiseGenerator:
 
 
 class SignalGenerator:
-    """InputSignals の設定から実数波形 (channels, samples) を連続生成する。
+    """SignalScene の設定から実数波形 (channels, samples) を連続生成する。
 
     設定一覧と共通変換器は構築時に取得する。生成開始時刻は 0 秒。
     内部固定ブロックによって、generate の分割位置によらない系列を生成する。
     詳しい近似と時間評価の規約は README を参照。
     """
 
-    def __init__(self, inputs: InputSignals, fs: float, *, array: ArrayGeometry | None = None,
+    def __init__(self, inputs: SignalScene, fs: float, *, array: ArrayGeometry | None = None,
                  speed: float | None = None, seed: int | None = None,
                  block_size: int = 256, fir_taps: int = 129, noise_directions: int = 32):
-        if not isinstance(inputs, InputSignals):
-            raise TypeError('inputs must be InputSignals')
+        if not isinstance(inputs, SignalScene):
+            raise TypeError('inputs must be SignalScene')
         self._fs = _finite(fs, 'fs')
         if self.fs <= 0:
             raise ValueError('fs must be positive')
@@ -231,7 +231,7 @@ class SignalGenerator:
             raise TypeError('signals require NarrowBandSignal or BroadBandSignal')
         if any(type(s) not in (IsotropicNoise, UncorrNoise) for s in self._noises):
             raise TypeError('noises require IsotropicNoise or UncorrNoise')
-        self._levels = InputSignals(db_to_v=inputs.db_to_v)
+        self._levels = SignalScene(db_to_v=inputs.db_to_v)
         for s in self._signals + self._noises:
             if s.db_to_v is None and inputs.db_to_v is None:
                 raise ValueError('db_to_v is not configured')

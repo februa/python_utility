@@ -5,7 +5,7 @@ import numpy as np
 
 from utils.geometry import ArrayGeometry
 from utils.signal import (
-    InputSignals,
+    SignalScene,
     SignalGenerator,
     Signal,
     Noise,
@@ -17,7 +17,7 @@ from utils.signal import (
 
 
 def inputs(signals=(), noises=()):
-    return InputSignals(signals, noises, db_to_v=lambda db: 10 ** (db / 20))
+    return SignalScene(signals, noises, db_to_v=lambda db: 10 ** (db / 20))
 
 
 class TestSignalGenerator(unittest.TestCase):
@@ -87,7 +87,7 @@ class TestSignalGenerator(unittest.TestCase):
         g = SignalGenerator(inputs([narrowband(100, SL=20, TL=20)]), 1000)
         self.assertEqual(g.generate(0).shape, (1, 0))
         self.assertAlmostEqual(np.mean(g.generate(1000)**2), 1, places=12)
-        g = SignalGenerator(InputSignals(), 1000, array=ArrayGeometry([[1, 0, 0]]), speed=340)
+        g = SignalGenerator(SignalScene(), 1000, array=ArrayGeometry([[1, 0, 0]]), speed=340)
         np.testing.assert_array_equal(g.generate(13), np.zeros((1, 13)))
         g = SignalGenerator(inputs(noises=[isotropic_noise(100, 300, NL=0)]), 1000, seed=1)
         self.assertEqual(g.generate(17).shape, (1, 17))
@@ -98,7 +98,7 @@ class TestSignalGenerator(unittest.TestCase):
                        {'fs': 1000, 'array': ArrayGeometry([[0, 0, 0]])}):
             with self.assertRaises(ValueError):
                 SignalGenerator(inputs(), **kwargs)
-        for settings in (InputSignals([narrowband(100, SL=0)]),
+        for settings in (SignalScene([narrowband(100, SL=0)]),
                          inputs([Signal(SL=0, az=0, el=0)]),
                          inputs(noises=[Noise(NL=0, bandpass=BandPassSpec(f_low=10, f_high=20))])):
             with self.assertRaises((ValueError, TypeError)):

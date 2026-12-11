@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
 from utils.signal import (
-    InputSignals,
+    SignalScene,
     broadband,
     db_to_voltage,
     isotropic_noise,
@@ -13,7 +13,7 @@ from utils.signal import (
 
 class FactoryTests(unittest.TestCase):
     def test_time_varying_setup_and_psd(self):
-        inputs = InputSignals(
+        inputs = SignalScene(
             [narrowband(linear(1000, 10), SL=100, az=linear(0, .1)),
              broadband(500, 2000, SL=90, spectrum=lambda f: f)],
             [isotropic_noise(500, 2000, NL=sinusoidal(60, 3, 4)),
@@ -41,7 +41,7 @@ class FactoryTests(unittest.TestCase):
         convert = db_to_voltage(2, reference_db=40)
         self.assertEqual(convert(40), 2)
         self.assertEqual(convert(60), 20)
-        inputs = InputSignals([narrowband(100, SL=60, TL=20, db_to_v=convert)],
+        inputs = SignalScene([narrowband(100, SL=60, TL=20, db_to_v=convert)],
                               db_to_v=db_to_voltage(1))
         self.assertEqual(inputs.voltage('0', 0), 2)
 
@@ -56,7 +56,7 @@ class FactoryTests(unittest.TestCase):
         from utils.signal import UncorrNoise, uncorr_noise
         noise = uncorr_noise(10, 30, NL=linear(0, 20), spectrum=lambda f: f,
                              db_to_v=db_to_voltage(1))
-        inputs = InputSignals(noises=[noise, isotropic_noise(10, 30, NL=0)],
+        inputs = SignalScene(noises=[noise, isotropic_noise(10, 30, NL=0)],
                               db_to_v=db_to_voltage(2))
         snapshot = inputs.at(1)
         self.assertIsInstance(snapshot.noises[0], UncorrNoise)
@@ -67,4 +67,4 @@ class FactoryTests(unittest.TestCase):
         inputs.add_noise('white', uncorr_noise(10, 30, NL=0))
         np.testing.assert_allclose(inputs.noise_psd('white', [0, 10, 30, 40]),
                                    [0, .2, 0])
-        self.assertIsInstance(inputs.remove_noise('white'), UncorrNoise)
+        self.assertIsInstance(inputs.get_noise('white'), UncorrNoise)
